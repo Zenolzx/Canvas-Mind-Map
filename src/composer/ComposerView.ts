@@ -42,6 +42,7 @@ export class ComposerView extends ItemView {
     private metricContext?: CanvasRenderingContext2D; private metricDocument?: Document; private measureFamily = 'sans-serif';
     private surfaceCleanups: (() => void)[] = []; private registeredCleanup = false;
     private autoPanel = false; private creating = false; private closed = false;
+    private creationOptions?: { name: string; folder: string; root: string; ideas: string; unsorted: string };
     private initialized = false; private dragCleanup?: () => void;
     private drawer!: HTMLElement; private drawerList!: HTMLElement; private drawerOpen = false;
     private searchBar!: HTMLElement; private searchInput!: HTMLInputElement; private searchLabel!: HTMLElement;
@@ -70,10 +71,11 @@ export class ComposerView extends ItemView {
     focusMap(): void { this.stage.focus(); }
     getState(): Record<string, unknown> { return { draftId: this.draft.draftId }; }
     async setState(state: { draftId?: string; targetFolder?: string }, result: { history: boolean }): Promise<void> {
-        this.finishName?.(); this.dragCleanup?.();
+        this.endTitleEdit(); this.dragCleanup?.();
         const draft = state.draftId && this.store.data[state.draftId];
         if (state.draftId && !draft) { new Notice(ct('This draft could not be found. Open a saved draft from Restore Composer Draft.')); }
         this.history = new ComposerHistory(draft ? clone(draft) : this.store.create(state.targetFolder));
+        this.creationOptions = undefined;
         // A different draft has different node ids, so the carried assignment no longer describes
         // anything on screen.
         this.branchStyles = {};
@@ -173,7 +175,7 @@ export class ComposerView extends ItemView {
         this.breadcrumb = this.panel.createDiv({ cls: 'cmm-composer-breadcrumb' });
         const inspectorActions = this.panel.createDiv({ cls: 'cmm-composer-inspector-actions' });
         this.pinButton = this.button(inspectorActions, ct('Pin'), () => { this.draft.panel = this.draft.panel === 'show' ? 'auto' : 'show'; this.applyPanel(); this.remember(); });
-        this.button(inspectorActions, ct('Close Body'), () => { this.autoPanel = false; this.draft.panel = 'hide'; this.applyPanel(); this.remember(); this.stage.focus(); });
+        this.button(inspectorActions, ct('Back to map'), () => this.closeBody());
         this.ideasButton = this.button(this.stage, ct('Ideas'), () => { this.drawerOpen = !this.drawerOpen; this.renderDrawer(); }); this.ideasButton.classList.add('cmm-composer-ideas-entry');
         this.emptyHint = this.stage.createDiv({ cls: 'cmm-composer-empty-hint' });
         this.emptyHint.createSpan({ cls: 'cmm-empty-eyebrow', text: ct('A little space for a big idea') });
@@ -182,6 +184,9 @@ export class ComposerView extends ItemView {
         this.button(emptyActions, ct('Add first section'), () => this.add(false)).addClass('mod-cta');
         this.button(emptyActions, ct('Use a template'), () => showTemplates(this.app, draft => {
             this.store.put(draft); void this.setState({ draftId: draft.draftId }, { history: false });
+        }));
+        if (Object.keys(this.store.data).length) this.button(emptyActions, ct('Continue a draft'), () => showDrafts(this.app, this.store, async id => {
+            await this.setState({ draftId: id }, { history: false }); this.focusMap();
         }));
         this.emptyHint.createSpan({ cls: 'cmm-empty-shortcuts', text: ct('Enter adds a section · Tab adds a child') });
         this.contextBar = this.stage.createDiv({ cls: 'cmm-composer-context', attr: { 'aria-label': ct('Node actions'), role: 'toolbar' } });
@@ -214,8 +219,9 @@ export class ComposerView extends ItemView {
             const point = this.canvasPoint(event.clientX, event.clientY);
             this.change(draft => {
                 transferNodes(draft, [id], { target: target && target !== id ? target : draft.root.id, position: 'child' });
-                draft.mode = 'sketch'; draft.sketch ??= emptySketch();
-                draft.sketch.positions[id] = { x: point.x - 55, y: point.y - 25 };
+                if (draft.mode === 'sketch') {
+                    draft.sketch ??= emptySketch(); draft.sketch.positions[id] = { x: point.x - 55, y: point.y - 25 };
+                }
                 draft.selection = id; draft.selections = [id];
             }, '', true, false);
             this.stage.focus();
@@ -226,12 +232,12 @@ export class ComposerView extends ItemView {
             menu.addItem(item => item.setTitle(ct('Delete')).onClick(() => { this.selectedNote = id; this.deleteSketchSelection(); })); menu.showAtMouseEvent(event); });
         this.listen(this.stage, 'wheel', event => {
             event.preventDefault(); const bounds = this.svg.getBoundingClientRect();
-            this.viewport.zoom(Math.exp(-event.deltaY * .001), event.clientX - bounds.left, event.clientY - bounds.top); this.transform(); this.remember();
+            this.viewport.zoom(Math.exp(-event.deltaY * .001), event.clientX - bounds.left, event.clientY - bounds.top); this.transform(); this.rememberViewport();
         }, { passive: false });
         this.render();
         this.layoutRect = this.svg.getBoundingClientRect();
         this.resizing = false;
-        const observer = new ResizeObserver(() => this.preserveLayout()); observer.observe(this.stage);
+        const observer = new ResizeObserver(() => { this.applyPanel(); this.preserveLayout(); }); observer.observe(this.stage); observer.observe(this.contentEl);
         this.surfaceCleanups.push(() => observer.disconnect());
     }
     private listen<K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, listener: (event: HTMLElementEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void {
@@ -248,13 +254,23 @@ export class ComposerView extends ItemView {
         this.transform(); this.stage.focus();
     }
     async onClose(): Promise<void> {
-        this.finishName?.(); this.closed = true;
+        this.endTitleEdit(); this.closed = true;
         this.dragCleanup?.(); this.surfaceCleanups.splice(0).forEach(cleanup => cleanup());
         if (this.initialized) { this.remember(); try { await this.store.flush(); } catch { this.recovery(); } }
     }
     private node(id = this.draft.selection, draft = this.draft): ComposerNode { return entries(draft, true).find(e => e.node.id === id)?.node ?? draft.root; }
     private button(parent: HTMLElement, text: string, callback: (event: MouseEvent) => void): HTMLButtonElement {
-        const button = parent.createEl('button', { text }); button.onclick = callback; return button;
+        const button = parent.createEl('button', { text });
+        button.onclick = event => {
+            callback(event);
+            if (button.ownerDocument.activeElement === button && !button.ownerDocument.querySelector('.modal-container, .test-modal, .menu, [role="menu"]')) this.stage?.focus();
+        };
+        return button;
+    }
+    /** Every exit, including an editor that could not be mounted, closes its history lease. */
+    private endTitleEdit(): void {
+        if (this.finishName) this.finishName();
+        else if (this.editingActive) { this.history.endEdit(true); this.editingActive = false; }
     }
     private iconButton(button: HTMLButtonElement, icon: string, label: string): void {
         setIcon(button, icon); button.setAttribute('aria-label', label); button.title = label;
@@ -272,16 +288,25 @@ export class ComposerView extends ItemView {
         if (width > 0 && height > 0) this.draft.viewport = this.viewport.snapshot(width, height);
         this.store.put(this.draft); this.app.workspace.requestSaveLayout();
     }
+    private rememberViewport(): void {
+        if (!this.initialized || this.editingActive || !this.svg.clientWidth || !this.svg.clientHeight) return;
+        const viewport = this.viewport.snapshot(this.svg.clientWidth, this.svg.clientHeight);
+        this.draft.viewport = viewport; this.store.putViewport(this.draft.draftId, viewport);
+    }
     private updateStatus(): void {
         if (!this.status) return;
-        const status = this.store.status;
-        this.status.textContent = status === 'Draft saved' ? ct('Saved')
+        const status = this.store.statusFor(this.draft.draftId);
+        const label = status === 'Draft saved' ? ct('Draft saved locally')
             : status === 'Saving draft…' ? ct('Saving…')
             : status === 'Draft not saved yet' ? ct('Not saved yet')
             : ct(status);
+        if (this.status.textContent !== label) this.status.textContent = label;
     }
     private render(anchor = false, anchorId = this.draft.selection): void {
         if (!this.scene) return;
+        const focused = this.contentEl.ownerDocument.activeElement;
+        const focusedId = focused?.closest('[data-node-id]')?.getAttribute('data-node-id');
+        const focusedRole = focused?.getAttribute('role');
         if (this.selectedNote && !this.draft.sketch?.notes.some(n => n.id === this.selectedNote)) this.selectedNote = undefined;
         if (this.selectedAnnotation && !this.draft.sketch?.annotations.some(a => a.id === this.selectedAnnotation)) this.selectedAnnotation = undefined;
         if (this.selectedLink && !this.draft.sketch?.links.some(l => l.id === this.selectedLink)) this.selectedLink = undefined;
@@ -307,7 +332,20 @@ export class ComposerView extends ItemView {
             ? sketchBranchColor(next.nodes.find(n => n.id === branch.childId)?.rootBranchId ?? branch.childId)
             : palette ? branch.color : 'var(--cmm-branch)'; });
         this.result = next;
-        this.renderer.render(this.scene, next, { navigate: (id, event) => this.select(id, event), toggle: id => this.change(draft => { const node = this.node(id, draft); node.collapsed = !node.collapsed; }),
+        this.renderer.render(this.scene, next, { navigate: (id, event) => this.select(id, event), toggle: id => {
+            this.endTitleEdit();
+            this.change(draft => {
+                const node = this.node(id, draft); node.collapsed = !node.collapsed;
+                if (node.collapsed) {
+                    const hidden = new Set<string>();
+                    const collect = (child: ComposerNode) => { hidden.add(child.id); child.children.forEach(collect); };
+                    node.children.forEach(collect);
+                    if (hidden.has(draft.selection)) draft.selection = id;
+                    draft.selections = (draft.selections ?? []).filter(key => !hidden.has(key));
+                    if (!draft.selections.length) draft.selections = [draft.selection];
+                }
+            });
+        },
             toggleLabel: collapsed => collapsed ? ct('Expand branch') : ct('Collapse branch'), selected: this.selectedNote ? null : this.draft.selection,
             matches: new Set(matches), currentMatch: matches[this.searchIndex],
             surface: this.draft.mode === 'sketch'
@@ -368,6 +406,9 @@ export class ComposerView extends ItemView {
         this.updateSketchControls();
         this.emptyHint.hidden = !!this.draft.root.children.length;
         this.positionContext();
+        if (focusedId && focusedRole && ['link', 'button', 'checkbox'].includes(focusedRole) && !focused?.isConnected) {
+            this.scene.querySelector<SVGElement>(`[data-node-id="${CSS.escape(focusedId)}"] [role="${focusedRole}"]`)?.focus();
+        }
     }
     /** One measurement context per view, matching the family the map actually renders with. */
     private measureContext(): CanvasRenderingContext2D {
@@ -389,8 +430,17 @@ export class ComposerView extends ItemView {
         this.scene.setAttribute('transform', `translate(${this.viewport.offset.x} ${this.viewport.offset.y}) scale(${this.viewport.scale})`);
         this.positionContext();
     }
-    private fit(): void { if (this.result) { this.viewport.fit(this.result.bounds, this.svg.clientWidth || 800, this.svg.clientHeight || 600); this.transform(); this.remember(); } }
-    private zoom(factor: number): void { this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.remember(); }
+    private fit(): void {
+        if (!this.result) return;
+        this.viewport.fit(this.result.bounds, this.svg.clientWidth || 800, this.svg.clientHeight || 600);
+        if (this.split.classList.contains('has-body')) {
+            const minimum = 12 / Math.min(...this.result.nodes.map(node => node.fontSize));
+            if (this.viewport.scale < minimum) this.viewport.zoom(minimum / this.viewport.scale, this.svg.clientWidth / 2, this.svg.clientHeight / 2);
+            this.ensureVisible();
+        }
+        this.transform(); this.remember();
+    }
+    private zoom(factor: number): void { this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.rememberViewport(); }
     private select(id: string, event?: MouseEvent | KeyboardEvent): void {
         this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined;
         this.finishName?.(); const previous = this.selected;
@@ -435,12 +485,13 @@ export class ComposerView extends ItemView {
     private applyPanel(): void {
         const visible = this.draft.panel === 'show' || (this.draft.panel === 'auto' && (this.autoPanel || this.draft.mode === 'sketch'));
         this.pinButton?.setAttribute('aria-pressed', String(this.draft.panel === 'show'));
-        if (visible && this.contentEl.clientWidth < 900 && this.drawerOpen) {
+        if (visible && this.drawerOpen) {
             this.drawerOpen = false; this.renderDrawer();
         }
         this.writingButton?.setAttribute('aria-pressed', String(visible && this.draft.mode !== 'sketch'));
         this.modeButton?.setAttribute('aria-pressed', String(!visible && this.draft.mode !== 'sketch'));
         this.split.classList.toggle('has-body', visible); this.panel.setCssStyles({ width: `${this.draft.panelWidth * 100}%` });
+        this.stage.inert = visible && this.contentEl.clientWidth <= 720;
         this.bodyPreview.hidden = visible;
         this.bodyPreview.textContent = plainPreview(this.draft.sketch?.notes.find(n => n.id === this.selectedNote)?.body ?? this.node().body) || ct('Add body…');
         this.preserveLayout();
@@ -501,7 +552,7 @@ export class ComposerView extends ItemView {
         this.ideasButton.textContent = `${ct('Ideas')}${this.draft.unsorted?.length ? ` ${this.draft.unsorted.length}` : ''}`;
         this.ideasButton.setAttribute('aria-expanded', String(this.drawerOpen));
         this.ideasButton.hidden = this.drawerOpen;
-        if (this.drawerOpen && this.contentEl.clientWidth < 900) {
+        if (this.drawerOpen) {
             this.autoPanel = false; this.draft.panel = 'hide'; this.applyPanel();
         }
         this.split.classList.toggle('has-inbox', this.drawerOpen);
@@ -669,7 +720,7 @@ export class ComposerView extends ItemView {
         this.finishName?.(); const id = this.draft.selection, original = this.node().title;
         const geometry = this.result?.nodes.find(n => n.id === id);
         const row = Array.from(this.drawerList.children).find(row => row.getAttribute('data-node-id') === id) as HTMLElement | undefined;
-        if (!geometry && !row) return;
+        if (!geometry && !row) { this.endTitleEdit(); this.remember(); return; }
         this.editingActive = true;
         if (!fresh) this.history.beginEdit();
         const input = this.contentEl.ownerDocument.createElement('textarea');
@@ -751,7 +802,7 @@ export class ComposerView extends ItemView {
         if (mod && event.key === 'Enter') { event.preventDefault(); this.autoPanel = true; this.draft.panel = this.draft.panel === 'hide' ? 'auto' : this.draft.panel; this.applyPanel(); this.body.focus(); return; }
         if (mod && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) this.history.redo(); else this.history.undo(); this.render(true); this.ensureVisible(); this.remember(); return; }
         if (event.key === 'F2' && !target.closest('textarea, input, [contenteditable=true]')) { event.preventDefault(); event.stopPropagation(); if (this.selectedNote) this.renameNote(); else this.rename(false); return; }
-        if (target.closest('textarea, input, select, button')) { if (event.key === 'Escape' && target === this.body) { event.preventDefault(); this.stage.focus(); } return; }
+        if (target.closest('textarea, input, select, button')) { if (event.key === 'Escape' && target === this.body) { event.preventDefault(); this.closeBody(); } return; }
         if (this.draft.mode === 'sketch' && (event.key === 'Delete' || event.key === 'Backspace') && (this.selectedNote || this.selectedAnnotation || this.selectedLink)) {
             event.preventDefault(); event.stopPropagation();
             this.deleteSketchSelection(); return;
@@ -759,7 +810,7 @@ export class ComposerView extends ItemView {
         let handled = true;
         if (event.altKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) this.structure(({ ArrowLeft: 'promote', ArrowRight: 'demote', ArrowUp: 'up', ArrowDown: 'down' } as const)[event.key as 'ArrowLeft']);
         else if (event.key === 'Enter') this.add(false);
-        else if (event.key === 'Tab') event.shiftKey ? this.structure('promote') : this.add(true);
+        else if (event.key === 'Tab') { if (event.shiftKey) return; this.add(true); }
         else if (event.key === 'Delete' || event.key === 'Backspace') this.deleteNode();
         else if (event.key === '0') this.fit();
         else if (event.key === '+' || event.key === '=') this.zoom(1.18);
@@ -1074,10 +1125,12 @@ export class ComposerView extends ItemView {
                 const point = this.canvasPoint(last.x, last.y);
                 this.change(draft => {
                     transferNodes(draft, ids, destination);
-                    draft.mode = 'sketch'; draft.sketch ??= emptySketch();
-                    selectedRoots(draft, ids).forEach((entry, index) => {
-                        draft.sketch!.positions[entry.node.id] = { x: point.x - 55, y: point.y - 25 + index * 64 };
-                    });
+                    if (draft.mode === 'sketch') {
+                        draft.sketch ??= emptySketch();
+                        selectedRoots(draft, ids).forEach((entry, index) => {
+                            draft.sketch!.positions[entry.node.id] = { x: point.x - 55, y: point.y - 25 + index * 64 };
+                        });
+                    }
                     draft.selection = id; draft.selections = ids;
                 }, '', true, false);
                 this.ensureVisible(); this.stage.focus();
@@ -1087,12 +1140,17 @@ export class ComposerView extends ItemView {
         };
         this.dragCleanup = cleanup; win.addEventListener('pointermove', move); win.addEventListener('pointerup', end); win.addEventListener('pointercancel', cancel); win.addEventListener('blur', cancel); win.addEventListener('keydown', escape, true);
     }
-    private openBody(): void { this.autoPanel = true; if (this.draft.panel === 'hide') this.draft.panel = 'auto'; this.applyPanel(); this.body.focus(); this.remember(); }
+    private closeBody(): void { this.autoPanel = false; this.draft.panel = 'hide'; this.applyPanel(); this.remember(); this.stage.focus(); }
+    private openBody(): void {
+        this.autoPanel = true; if (this.draft.panel === 'hide') this.draft.panel = 'auto'; this.applyPanel();
+        if (this.result && this.viewport.scale < .95) { this.viewport.zoom(.95 / this.viewport.scale, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.ensureVisible(); this.transform(); }
+        this.body.focus(); this.remember();
+    }
     private positionContext(): void {
         if (!this.contextBar) return;
         const node = this.result?.nodes.find(n => n.id === this.draft.selection);
         this.contextBar.hidden = !node || !this.interacted || !!this.nameInput || !!this.selectedNote || !!this.selectedAnnotation || !!this.selectedLink;
-        if (this.emptyHint) this.emptyHint.hidden = !!this.draft.root.children.length || this.interacted;
+        if (this.emptyHint) this.emptyHint.hidden = !!this.draft.root.children.length || this.draft.mode === 'sketch';
         if (!node) return;
         const x = node.x * this.viewport.scale + this.viewport.offset.x;
         const y = (node.y + node.height) * this.viewport.scale + this.viewport.offset.y;
@@ -1215,10 +1273,10 @@ export class ComposerView extends ItemView {
         const destination = modal.contentEl.createDiv({ cls: 'cmm-composer-create-section' });
         destination.createEl('h3', { text: ct('Destination') });
         const label = (parent: HTMLElement, text: string) => parent.createEl('label', { cls: 'cmm-composer-field', text });
-        const name = label(destination, ct('Name')).createEl('input', { value: this.draft.root.title });
+        const name = label(destination, ct('Name')).createEl('input', { value: this.creationOptions?.name ?? this.draft.root.title });
         const location = label(destination, ct('Location (existing vault folder)')).createEl('select', { attr: { 'aria-label': ct('Location (existing vault folder)') } });
         location.createEl('option', { value: '', text: ct('Vault root') });
-        const initialFolder = this.draft.targetFolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+        const initialFolder = (this.creationOptions?.folder ?? this.draft.targetFolder).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
         const folders = this.app.vault.getAllLoadedFiles().filter((file): file is TFolder => file instanceof TFolder && file.path !== '/');
         folders.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: 'base' }));
         for (const folder of folders) location.createEl('option', { value: folder.path, text: folder.path });
@@ -1233,17 +1291,25 @@ export class ComposerView extends ItemView {
         name.addEventListener('input', updatePath); location.addEventListener('change', updatePath); updatePath();
         const content = modal.contentEl.createDiv({ cls: 'cmm-composer-create-section' });
         content.createEl('h3', { text: ct('Content') });
-        const root = label(content, ct('Root behavior')).createEl('select'); root.createEl('option', { value: 'no', text: ct('Document name only') }); root.createEl('option', { value: 'yes', text: ct('Use root as H1') }); root.value = this.draft.rootAsHeading ? 'yes' : 'no';
+        const advanced = content.createEl('details'); advanced.createEl('summary', { text: ct('Advanced options') });
+        const root = label(advanced, ct('Root behavior')).createEl('select'); root.createEl('option', { value: 'no', text: ct('Document name only') }); root.createEl('option', { value: 'yes', text: ct('Use root as H1') }); root.value = this.creationOptions?.root ?? (this.draft.rootAsHeading ? 'yes' : 'no');
         const stats = draftStatistics(this.draft);
-        content.createDiv({ cls: 'cmm-composer-create-summary', text: ct('This draft has {count} sections.', { count: stats.sections }) });
-        const ideasLabel = label(content, ct('This draft contains {count} idea nodes. Export ideas as', { count: stats.ideas }));
+        content.createDiv({ cls: 'cmm-composer-create-summary', text: ct('Sections: {count}', { count: stats.sections }) });
+        const ideasLabel = label(content, ct('Idea nodes: {count}. Export as', { count: stats.ideas }));
         const ideas = ideasLabel.createEl('select', { attr: { 'aria-label': ct('Idea export policy') } });
         for (const [value, text] of [['', ct('Choose…')], ['headings', ct('Convert to headings')], ['bullets', ct('Convert to bullet items')], ['exclude', ct('Exclude idea branches')], ['review', ct('Review individually')]]) ideas.createEl('option', { value, text });
         ideasLabel.hidden = stats.ideas === 0;
-        ideas.onchange = () => { if (ideas.value === 'review') { modal.close(); this.reviewIdeas(); } else refreshPreview(); };
-        const unsortedLabel = label(content, ct('{count} nodes in Unsorted Ideas', { count: stats.unsorted }));
+        ideas.value = this.creationOptions?.ideas ?? '';
+        ideas.onchange = () => {
+            if (ideas.value === 'review') {
+                this.creationOptions = { name: name.value, folder: location.value, root: root.value, ideas: '', unsorted: unsorted.value };
+                modal.close(); this.reviewIdeas();
+            } else refreshPreview();
+        };
+        const unsortedLabel = label(content, ct('Unsorted ideas: {count}', { count: stats.unsorted }));
         const unsorted = unsortedLabel.createEl('select', { attr: { 'aria-label': ct('Unsorted export policy') } });
         for (const [value, text] of [['', ct('Choose…')], ['append', ct('Append to document')], ['exclude', ct('Exclude and keep draft')]]) unsorted.createEl('option', { value, text });
+        unsorted.value = this.creationOptions?.unsorted ?? '';
         unsortedLabel.hidden = !stats.unsorted;
         if (stats.ideas || stats.unsorted) content.createEl('p', { cls: 'cmm-composer-create-help', text: ct('Excluded branches remain in a saved draft after creation. Bullet and Todo branches become lists, including their descendants and bodies.') });
         const empty = label(content, ct('Create an empty Markdown note if there are no sections')); const confirmEmpty = empty.createEl('input', { type: 'checkbox' }); empty.hidden = this.draft.root.children.length > 0;
@@ -1323,11 +1389,35 @@ export function showTemplates(app: App, accept: (draft: ComposerDraft) => void, 
 
 export function showDrafts(app: App, store: ComposerStore, open: (id: string) => Promise<void>): void {
     const modal = new Modal(app); modal.titleEl.setText(ct('Restore Composer Draft'));
+    const actions = modal.contentEl.createDiv({ cls: 'cmm-composer-create-actions' });
+    const exportButton = actions.createEl('button', { text: ct('Export all drafts') });
+    exportButton.onclick = () => {
+        const document = modal.contentEl.ownerDocument;
+        const url = URL.createObjectURL(new Blob([store.exportBackup()], { type: 'application/json' }));
+        const link = modal.contentEl.createEl('a'); link.href = url; link.download = `canvas-mind-map-drafts-${Date.now()}.json`;
+        document.body.append(link); link.click(); link.remove();
+        document.defaultView?.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    const importButton = actions.createEl('button', { text: ct('Import draft backup') });
+    const upload = actions.createEl('input', { type: 'file', attr: { accept: '.json,application/json', 'aria-label': ct('Import draft backup') } }); upload.hidden = true;
+    importButton.onclick = () => upload.click();
+    upload.onchange = () => { void (async () => {
+        const file = upload.files?.[0]; if (!file) return;
+        importButton.disabled = true;
+        try {
+            if (file.size > 64 * 1024 * 1024) throw new Error(ct('Invalid draft backup.'));
+            const count = await store.importBackup(await file.text());
+            new Notice(ct('Imported {count} drafts.', { count })); modal.close(); showDrafts(app, store, open);
+        } catch (error) { new Notice(ct((error as Error).message)); }
+        finally { importButton.disabled = false; upload.value = ''; }
+    })(); };
+    if (store.unreadableCount) modal.contentEl.createEl('p', { text: ct('Some drafts cannot be opened. Export a backup to preserve their recovery data.') });
     const drafts = Object.values(store.data).sort((a, b) => b.updatedAt - a.updatedAt);
     if (!drafts.length) modal.contentEl.createEl('p', { text: ct('No unfinished drafts.') });
     for (const draft of drafts) {
         const row = modal.contentEl.createDiv({ cls: 'cmm-composer-draft-row' });
         const button = row.createEl('button', { text: draft.root.title || ct('Untitled') });
+        if (draft.createdPath) row.createEl('small', { text: ct('Generated note: {path}. This draft is a separate snapshot and does not sync later edits.', { path: draft.createdPath }) });
         button.onclick = () => { void open(draft.draftId); modal.close(); };
         row.createEl('small', { text: new Date(draft.updatedAt).toLocaleString() });
         const rename = row.createEl('button', { text: ct('Rename') });

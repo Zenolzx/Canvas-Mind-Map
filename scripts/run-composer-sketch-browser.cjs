@@ -83,6 +83,7 @@ const { chromium } = requireTooling('Composer sketch browser');
   assert.equal(await page.locator('[data-free-note-id]').count(), 1);
   await page.getByRole('button', { name: (await state()).mode === 'sketch' ? 'Structured' : 'Sketch', exact: true }).click();
   assert.equal((await state()).mode, 'structured');
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   await page.getByRole('button', { name: 'Ideas', exact: true }).click();
   const capture = page.getByRole('textbox', { name: 'Capture an idea…', exact: true });
   await capture.fill('Inbox seed'); await capture.press('Enter');

@@ -64,7 +64,7 @@ export class DocumentChangeCoordinator {
             const identities = same ? new Map(this.current.order.map(id => [this.current.sections.get(id)!.heading.start, id])) : undefined;
             this.current = this.parser.parse(source.text, { sourcePath: this.current.sourcePath, revision: this.current.revision + 1, identities });
             // External undo/redo is not rebased by matching text: refreshed history starts a new session epoch.
-            this.history.clear(); this.blocked = false; this.expectedSelfText = undefined;
+            if (!same) this.history.clear(); this.blocked = false; this.expectedSelfText = undefined;
             return this.current;
         });
     }

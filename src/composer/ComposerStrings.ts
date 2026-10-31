@@ -1,5 +1,11 @@
 /** English source labels map into the plugin's existing Chinese-key translator. */
 export const COMPOSER_ZH: Record<string, string> = {
+    'Advanced options': '高级选项', 'Sections: {count}': '章节：{count}', 'Idea nodes: {count}. Export as': '想法节点：{count}，导出为', 'Unsorted ideas: {count}': '灵感箱：{count}',
+    'Draft saved locally': '草稿已保存至本地', 'Back to map': '返回脑图', 'Continue a draft': '继续草稿',
+    'Export all drafts': '导出全部草稿', 'Import draft backup': '导入草稿备份', 'Invalid draft backup.': '草稿备份格式无效。',
+    'Imported {count} drafts.': '已导入 {count} 份草稿。',
+    'Some drafts cannot be opened. Export a backup to preserve their recovery data.': '部分草稿暂时无法打开。请导出备份以保留其恢复数据。',
+    'Generated note: {path}. This draft is a separate snapshot and does not sync later edits.': '已生成笔记：{path}。此草稿是独立快照，不同步后续修改。',
     'Mineral paper': '矿物纸面',
     'Midnight graphite': '深夜石墨',
     'Forest mist': '雾林',

@@ -166,5 +166,11 @@ async function test(name, run) { try { await run(); count++; } catch (e) { e.mes
         assert.equal(coordinator.document.sourcePath, 'New path.md'); assert.equal(coordinator.needsRefresh, true);
         await coordinator.refresh(); assert.ok(coordinator.document.text.includes('External')); assert.equal(host.writes, 0);
     });
+    await test('refreshing unchanged bytes keeps structural undo', async () => {
+        const { host, coordinator } = create(); const before = host.text;
+        await coordinator.commit(rename(coordinator)); await coordinator.refresh();
+        assert.equal(coordinator.history.canUndo, true);
+        await coordinator.undo(); assert.equal(host.text, before);
+    });
     console.log(`Document conflicts and history: ${count} checks passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

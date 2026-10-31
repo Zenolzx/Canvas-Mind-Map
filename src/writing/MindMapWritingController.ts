@@ -82,7 +82,13 @@ export class MindMapWritingController {
         const section = this.document.sections.get(this.selected);
         const range = section?.body ?? this.document.introduction;
         this.editor.load(section ? `${'#'.repeat(section.headingLevel)} ${section.headingText}` : 'Document introduction',
-            this.document.text.slice(range.start, range.end), this.document.defaultEol, offset);
+            this.document.text.slice(range.start, range.end), this.document.defaultEol, offset, this.readOnlyReason());
+    }
+    private readOnlyReason(): string {
+        const diagnostic = this.document.diagnostics[0];
+        if (!diagnostic) return '';
+        const line = this.document.text.slice(0, diagnostic.range.start).split(/\r\n|\r|\n/).length;
+        return t('只读 · 第 {line} 行：{message}。请在原文中修复后刷新。', { line, message: diagnostic.message });
     }
     async select(id: string): Promise<void> {
         if (this.busy || this.input || !await this.editor.flush()) return;
@@ -154,6 +160,8 @@ export class MindMapWritingController {
         if (this.busy || this.editor.dirty || this.input) {
             this.report(new Error('请先完成当前输入。未保存正文可以通过编辑器菜单复制；刷新不会覆盖草稿。')); return false;
         }
+        this.busy = true;
+        this.editor.setReadOnly(t('正在刷新，请稍候…'));
         try {
             const old = this.document.sections.get(this.selected);
             await this.coordinator.refresh();
@@ -161,6 +169,7 @@ export class MindMapWritingController {
             this.selected = candidates.length === 1 ? (candidates[0]?.id ?? DOCUMENT_ROOT) : DOCUMENT_ROOT;
             this.emit(); this.bindEditor(); return true;
         } catch (error) { this.report(error); return false; }
+        finally { this.busy = false; this.editor.setReadOnly(this.readOnlyReason()); }
     }
     async inline(kind: 'rename' | 'sibling' | 'child', id = this.selected): Promise<void> {
         if (this.busy || this.input || !await this.editor.flush()) return;

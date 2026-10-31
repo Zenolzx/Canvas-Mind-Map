@@ -83,14 +83,13 @@ export class CanvasMindmap {
                 const remove = around(canvas, {
                     importData: (next: Canvas['importData']) => function(this: Canvas, data: CanvasData, clear?: boolean) {
                         const result = next.call(this, data, clear);
-                        feature.render(this, false);
-                        feature.schedule(this);
+                        feature.guardIntegration(() => { feature.render(this, false); feature.schedule(this); });
                         return result;
                     },
                     requestFrame: (next: Canvas['requestFrame']) => function(this: Canvas) {
-                        feature.plugin.refreshEnhancedCompatibility?.();
+                        feature.guardIntegration(() => feature.plugin.refreshEnhancedCompatibility?.());
                         next.call(this);
-                        feature.schedule(this);
+                        feature.guardIntegration(() => feature.schedule(this));
                     },
                     requestSave: (next: Canvas['requestSave']) => function(this: Canvas, history?: boolean) {
                         // Native auto-fit saves repeatedly while measuring. Keep it in the
@@ -102,21 +101,22 @@ export class CanvasMindmap {
                         feature.projecting.add(this);
                         try {
                             this.importData(persistent);
-                            const result = next.call(this, feature.fitting.has(this) ? false : history);
-                            // Keep native/manual movement visible for this focus session;
-                            // only the restored geometry was handed to Canvas persistence.
-                            this.importData(projection);
-                            return result;
-                        } finally { feature.projecting.delete(this); }
+                            return next.call(this, feature.fitting.has(this) ? false : history);
+                        } finally {
+                            // Restore the live view even when the host save throws.
+                            try { this.importData(projection); } finally { feature.projecting.delete(this); }
+                        }
                     },
                     updateSelection: (next: Canvas['updateSelection']) => function(this: Canvas, callback: () => void) {
                         return next.call(this, () => {
                             callback();
+                            feature.guardIntegration(() => {
                             const hidden = feature.displayState(this, this.getData()).hidden;
                             // Native selection also contains edges, despite the older Canvas typings.
                             for (const item of this.selection as Set<CanvasNode | CanvasEdge>) {
                                 if (feature.isHidden(item, hidden)) this.selection.delete(item as CanvasNode);
                             }
+                            });
                         });
                     },
                 });
@@ -1012,6 +1012,17 @@ export class CanvasMindmap {
         renderer.onResize();
     }
 
+    private integrationErrorReported = false;
+    private guardIntegration(action: () => void): void {
+        try { action(); }
+        catch (error) {
+            if (!this.integrationErrorReported) {
+                this.integrationErrorReported = true;
+                console.error('Canvas Mind Map: integration callback failed', error);
+                new Notice(t('Canvas 导图集成未能挂载，部分命令可能不可用。请确认 Obsidian 版本并查看控制台。'), 10000);
+            }
+        }
+    }
     private render(canvas: Canvas, measure = true): void {
         if (this.stopped) return;
         const data = this.readingData(canvas, canvas.getData());

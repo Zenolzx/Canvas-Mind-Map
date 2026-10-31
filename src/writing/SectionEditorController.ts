@@ -19,6 +19,7 @@ export class SectionEditorController {
     private status: HTMLElement;
     private container: HTMLElement;
     private timers: ReturnType<typeof windowTimers>;
+    private readOnlyReason = '';
     constructor(parent: HTMLElement, private save: (raw: string, cursor: number) => Promise<void>,
         private fallbackUndo: () => void, private openLink?: (link: string) => void, private focusMap?: () => void) {
         this.timers = windowTimers(() => parent.ownerDocument?.defaultView ?? window);
@@ -30,10 +31,12 @@ export class SectionEditorController {
     get raw(): string { return this.view && this.field ? this.view.state.field(this.field).sourceText : ''; }
     get composing(): boolean { return this.view?.composing ?? false; }
     get cursor(): number { return this.view && this.field ? this.view.state.field(this.field).sourceOffset(this.view.state.selection.main.head) : 0; }
-    load(title: string, raw: string, eol: string, offset = 0): void {
+    load(title: string, raw: string, eol: string, offset = 0, readOnlyReason = ''): void {
+        this.readOnlyReason = readOnlyReason;
         const focused = this.view?.hasFocus;
         this.view?.destroy(); this.container.empty(); this.saved = raw;
-        this.title.textContent = title; this.status.textContent = '仅当前章节直属正文';
+        this.title.textContent = title; this.status.textContent = readOnlyReason || t('仅当前章节直属纯文本正文');
+        this.status.setAttribute('role', readOnlyReason ? 'alert' : 'status');
         const rawState = sectionTextExtension(raw, eol === '\r\n' || eol === '\r' ? eol : '\n');
         this.field = rawState.field;
         const text = normalizeEditorText(raw);
@@ -41,7 +44,7 @@ export class SectionEditorController {
         this.view = new EditorView({ parent: this.container, state: EditorState.create({ doc: text,
             selection: { anchor: Math.min(head, text.length) }, extensions: [
                 rawState.extension, history(), markdown(), syntaxHighlighting(defaultHighlightStyle), lineNumbers(),
-                EditorView.lineWrapping, this.readonlyAccess.of(EditorState.readOnly.of(false)),
+                EditorView.lineWrapping, this.readonlyAccess.of(EditorState.readOnly.of(!!readOnlyReason)),
                 keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab,
                     { key: 'Mod-z', run: () => { this.fallbackUndo(); return true; } },
                     { key: 'Mod-b', run: view => this.wrap(view, '**', '**') },
@@ -80,6 +83,11 @@ export class SectionEditorController {
         return true;
     }
     focus(): void { this.view?.focus(); }
+    setReadOnly(reason: string): void {
+        this.readOnlyReason = reason;
+        this.view?.dispatch({ effects: this.readonlyAccess.reconfigure(EditorState.readOnly.of(!!reason)) });
+        if (reason) { this.status.textContent = reason; this.status.setAttribute('role', 'alert'); }
+    }
     async flush(): Promise<boolean> {
         if (this.pending) return this.pending;
         this.timers.clear(this.timer);
@@ -95,13 +103,13 @@ export class SectionEditorController {
             try {
                 await this.save(raw, cursor);
                 this.saved = this.raw;
-                this.status.textContent = '已保存 · 仅当前章节直属正文';
+                this.status.textContent = t('已保存 · 仅当前章节直属正文');
                 return true;
             } catch (error) {
-                this.status.textContent = `草稿已保留：${error instanceof Error ? error.message : String(error)}`;
+                this.status.textContent = t('草稿已保留：{message}', { message: error instanceof Error ? error.message : String(error) });
                 return false;
             } finally {
-                if (this.view === editor) editor?.dispatch({ effects: this.readonlyAccess.reconfigure(EditorState.readOnly.of(false)) });
+                if (this.view === editor) editor?.dispatch({ effects: this.readonlyAccess.reconfigure(EditorState.readOnly.of(!!this.readOnlyReason)) });
                 this.pending = undefined;
             }
         })();

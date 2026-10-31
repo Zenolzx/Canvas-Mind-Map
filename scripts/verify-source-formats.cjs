@@ -34,7 +34,8 @@ const entries = {
 const toBuffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 let disk = toBuffer(zipSync(entries));
 const file = { path: 'book.docx', basename: 'book' };
-const app = { vault: { readBinary: async () => disk, modifyBinary: async (_file, value) => { disk = value; } } };
+const backups = new Map();
+const app = { vault: { readBinary: async () => disk, modifyBinary: async (_file, value) => { disk = value; }, createBinary: async (path, value) => { backups.set(path, value); } } };
 const titles = editor => editor.model.nodes.map(node => node.title);
 (async () => {
     const editor = new DocxEditor(app, file, disk);
@@ -86,12 +87,41 @@ const titles = editor => editor.model.nodes.map(node => node.title);
     ]);
     assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
     assert.equal(concurrent.filter(result => result.status === 'rejected').length, 1);
+    // Every non-plain construct must fail closed before any document write.
+    for (const content of [
+        '<w:bookmarkStart w:id="1" w:name="Keep"/><w:r><w:t>Body</w:t></w:r><w:bookmarkEnd w:id="1"/>',
+        '<w:commentRangeStart w:id="1"/><w:r><w:t>Body</w:t></w:r><w:commentRangeEnd w:id="1"/>',
+        '<w:r><w:footnoteReference w:id="1"/><w:t>Body</w:t></w:r>',
+        '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>',
+        '<w:pPr><w:sectPr/></w:pPr><w:r><w:t>Body</w:t></w:r>',
+        '<w:r><w:unknown/><w:t>Body</w:t></w:r>',
+    ]) {
+        const xml = `<w:document xmlns:w="${word}"><w:body>${p('Heading',1)}<w:p>${content}</w:p><w:sectPr/></w:body></w:document>`;
+        disk = toBuffer(zipSync({'word/document.xml':strToU8(xml)}));
+        const guarded = new DocxEditor(app, file, disk), unchanged = disk;
+        assert.equal(guarded.body('docx:0').editable, false);
+        await assert.rejects(()=>guarded.execute({type:'body',id:'docx:0',text:'Replacement'}),/只读/);
+        assert.strictEqual(disk,unchanged);
+    }
+    disk=toBuffer(zipSync({'word/document.xml':strToU8(`<w:document xmlns:w="${word}"><w:body>${p('Same',1)}${p('One')}${p('Same',1)}${p('Two')}<w:sectPr/></w:body></w:document>`)}));
+    const duplicates=new DocxEditor(app,file,disk), originalDuplicate=disk;
+    await duplicates.execute({type:'rename',id:'docx:2',title:'Same'});
+    assert.equal(duplicates.selection,'docx:2');
+    assert.deepEqual(new Uint8Array(backups.get(duplicates.backupPath)),new Uint8Array(originalDuplicate));
+    await duplicates.execute({type:'move',id:'docx:2',target:'docx:0',place:'before'});
+    assert.equal(duplicates.selection,'docx:0');assert.equal(duplicates.body(duplicates.selection).text,'Two');
+    await duplicates.execute({type:'insert',id:'document',title:'Same',place:'child'});
+    assert.equal(duplicates.selection,'docx:4');
+    console.log('PASS: DOCX protected OOXML stays byte-identical, original backup and duplicate-title identity.');
     console.log('PASS: DOCX heading/body edits, insert, move, level, media/table retention and external conflict.');
     const pdfApp = { vault: { readBinary: async () => new Uint8Array([37, 80, 68, 70]).buffer } };
     const pdfFile = { path: 'source.pdf', basename: 'source', extension: 'pdf' };
     let document = await readSourceDocument(pdfApp, pdfFile);
     assert.equal(JSON.stringify(document.model.nodes.map(node => node.title)), JSON.stringify(['source', 'Part One', 'Section']));
     assert.equal(document.model.nodes[2].source.line, 2);
+    outline=[{title:'Numeric destination',dest:[1],items:[]}];
+    document=await readSourceDocument(pdfApp,pdfFile);assert.equal(document.model.nodes[1].source.line,2);
+    pdf.numPages=1001;await assert.rejects(()=>readSourceDocument(pdfApp,pdfFile),/1000/);pdf.numPages=2;
     outline = [];
     document = await readSourceDocument(pdfApp, pdfFile);
     assert.equal(document.model.nodes.length, 1);

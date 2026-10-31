@@ -2,6 +2,11 @@ import { COMPOSER_ZH } from './composer/ComposerStrings';
 export type LanguageSetting = 'auto' | 'en' | 'zh-CN';
 
 const EN: Record<string, string> = {
+    '撤销': 'Undo', '重做': 'Redo',
+    '更多…': 'More…', '显示 / 隐藏正文': 'Show / hide body',
+    '已保存 · 原件备份：{path}': 'Saved · original backup: {path}',
+    '只读 · 第 {line} 行：{message}。请在原文中修复后刷新。': 'Read only · line {line}: {message}. Fix the source, then refresh.',
+    '正在刷新，请稍候…': 'Refreshing, please wait…',
     '迁移此导图到 Canvas Mind Map': 'Migrate this map to Canvas Mind Map',
     '旧导图结构不完整或已混合管理，未作修改。': 'The legacy map is incomplete or has mixed ownership. No changes were made.',
     '导图已迁移，节点、连线和折叠状态已保留。可使用 Canvas 撤销恢复。': 'Map migrated with nodes, edges and fold state preserved. Use Canvas Undo to restore.',

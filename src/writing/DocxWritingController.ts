@@ -13,6 +13,11 @@ export class DocxWritingController {
     private saved = '';
     private undoStack: ArrayBuffer[] = [];
     private redoStack: ArrayBuffer[] = [];
+    private record(stack: ArrayBuffer[], snapshot: ArrayBuffer): void {
+        stack.push(snapshot);
+        let bytes = stack.reduce((total, entry) => total + entry.byteLength, 0);
+        while (stack.length > 100 || (bytes > 16 * 1024 * 1024 && stack.length > 1)) bytes -= stack.shift()!.byteLength;
+    }
     private drag?: { id: string; pointer: number; x: number; y: number; moved: boolean; target?: string; place?: 'before' | 'after' | 'child' };
     private suppressClick = false;
     private heading: HTMLElement;
@@ -100,7 +105,8 @@ export class DocxWritingController {
         this.heading.textContent = node.title;
         this.textarea.value = body.text; this.textarea.readOnly = !body.editable;
         this.saved = body.text;
-        this.status.textContent = body.editable ? t('仅当前章节直属纯文本正文') : t('此章节含复杂内容，正文只读');
+        this.status.textContent = body.editable ? this.source.backupPath
+            ? t('已保存 · 原件备份：{path}', { path: this.source.backupPath }) : t('仅当前章节直属纯文本正文') : t('此章节含复杂内容，正文只读');
     }
     async flush(): Promise<boolean> {
         this.timers.clear(this.timer); this.timer = undefined;
@@ -109,9 +115,9 @@ export class DocxWritingController {
         try {
             const before = this.source.raw;
             const model = await this.source.execute({ type: 'body', id: this.selected, text: this.textarea.value });
-            this.undoStack.push(before); this.redoStack = [];
+            this.record(this.undoStack, before); this.redoStack = [];
             this.saved = this.textarea.value; this.publish(model, this.selected);
-            this.status.textContent = t('已保存'); return true;
+            this.status.textContent = t('已保存 · 原件备份：{path}', { path: this.source.backupPath ?? '' }); return true;
         } catch (error) {
             this.status.textContent = t('草稿已保留：{message}', { message: error instanceof Error ? error.message : String(error) });
             return false;
@@ -126,11 +132,9 @@ export class DocxWritingController {
         this.busy = true;
         try {
             const before = this.source.raw;
-            const prior = this.model.nodes.find(node => node.id === ('id' in operation ? operation.id : ''));
             const model = await this.source.execute(operation);
-            this.undoStack.push(before); this.redoStack = [];
-            const desired = operation.type === 'insert' || operation.type === 'rename' ? operation.title : prior?.title;
-            const selected = model.nodes.find(node => node.title === desired)?.id ?? 'document';
+            this.record(this.undoStack, before); this.redoStack = [];
+            const selected = this.source.selection;
             this.selected = selected; this.loadBody(); this.publish(model, selected); return true;
         } catch (error) { new Notice(error instanceof Error ? error.message : String(error), 7000); return false; }
         finally { this.busy = false; }
@@ -144,8 +148,8 @@ export class DocxWritingController {
         try {
             const current = this.source.raw;
             const model = await this.source.restore(snapshot);
-            from.pop(); to.push(current);
-            this.selected = model.nodes.some(node => node.id === this.selected) ? this.selected : 'document';
+            from.pop(); this.record(to, current);
+            this.selected = 'document';
             this.loadBody(); this.publish(model, this.selected);
         } catch (error) { new Notice(error instanceof Error ? error.message : String(error), 7000); }
         finally { this.busy = false; }
@@ -155,7 +159,7 @@ export class DocxWritingController {
         const input = modal.contentEl.createEl('input', { cls: 'cmm-docx-dialog-input', attr: { 'aria-label': title } });
         input.value = initial;
         const save = async () => { if (!input.value.trim()) return; input.disabled = true; await submit(input.value.trim()); modal.close(); };
-        input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); void save(); } };
+        input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void save(); } };
         const button = modal.contentEl.createEl('button', { text: t('保存') }); button.onclick = () => { void save(); };
         modal.open(); input.focus(); input.select();
     }

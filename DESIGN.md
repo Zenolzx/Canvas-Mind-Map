@@ -29,9 +29,14 @@ These inform the design; no external UI or artwork is copied into the plugin.
 - Native Canvas retains its own interaction model and manually chosen node/edge colours.
 
 The composer responds to **its own pane width**, using container queries rather than the app
-window width. Under 720px, inbox and body become overlays; under 900px, opening one closes the
-other. The mode tabs remain accessible above the drawers. Resizing a pane preserves the selected
+window width. Opening the inbox or body closes the other at every width. At 720px and below,
+writing uses the full pane below the header; the map is hidden and inert until Back to map (or
+Escape from the editor). The mode tabs remain accessible. Resizing a pane preserves the selected
 node's screen position, with only the minimum necessary visibility adjustment.
+
+When fitting a map beside the body, the smallest visible heading stays at least 12px on screen.
+Large maps remain pannable instead of shrinking into unreadable thumbnails. Explicitly closing
+the body restores access to the whole canvas. Controls must pass hit-testing checks in narrow panes.
 
 ## Themes and material
 

@@ -176,7 +176,7 @@ export default class CanvasMindMapPlugin extends Plugin {
         // construction rather than by a rule the user has to discover.
         if (url) {
             element.dataset.cmmBackground = 'image';
-            element.style.setProperty('--cmm-background-image', `url("${url}")`);
+            element.style.setProperty('--cmm-background-image', `url(${JSON.stringify(url)})`);
             element.style.setProperty('--cmm-background-strength', String(backgroundImageStrength / 100));
         } else {
             delete element.dataset.cmmBackground;

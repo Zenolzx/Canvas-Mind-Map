@@ -57,6 +57,16 @@ const { chromium } = requireTooling('Workspace design');
    assert.ok(geometry.body.right <= width + 1, `${width}: body escapes pane`);
    assert.ok(geometry.modes.x >= 0 && geometry.modes.right <= width, `${width}: modes escape pane`);
    if (width < 900) assert.equal(geometry.inbox, false, 'narrow panels must be mutually exclusive');
+   if (width > 720) {
+    const smallest = await page.evaluate(() => {
+     const v=window.composerTest.view;
+     return Math.min(...v.result.nodes.map(node=>node.fontSize))*v.viewport.scale;
+    });
+    assert.ok(smallest >= 12 - .01, `${width}: writing map text is unreadable (${smallest}px)`);
+   } else {
+    assert.ok(Math.abs(geometry.body.width-width)<=1,'narrow writing uses the full pane');
+    assert.equal(await page.locator('.cmm-composer-stage').isVisible(),false,'covered map is hidden');
+   }
    await page.screenshot({ path: `${dir}/width-${width}.png` });
   }
   await page.setViewportSize({ width:1440,height:900 });

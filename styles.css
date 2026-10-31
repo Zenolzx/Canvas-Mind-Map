@@ -242,6 +242,13 @@
 .cmm-composer-create-section h3 { margin: 0 0 10px; font-size: var(--font-ui-medium); }
 .cmm-composer-create-section .cmm-composer-field { margin: 10px 0; }
 .cmm-composer-create-section input:not([type="checkbox"]), .cmm-composer-create-section select { width: 100%; box-sizing: border-box; }
+.cmm-composer-create-section input:not([type="checkbox"]), .cmm-composer-create-section select {
+    min-height: 34px; padding: 6px 10px; border: 1px solid var(--background-modifier-border);
+    border-radius: var(--cmm-radius-s); background: var(--background-primary); color: var(--text-normal); font: inherit;
+}
+.cmm-composer-create-section details { margin-bottom: 12px; color: var(--text-muted); }
+.cmm-composer-create-section summary { cursor: pointer; }
+.cmm-composer-create-actions button { min-height: 32px; padding: 6px 12px; border-radius: var(--cmm-radius-s); }
 .cmm-composer-create-path, .cmm-composer-create-summary, .cmm-composer-create-help { color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.45; }
 .cmm-composer-create-path { overflow-wrap: anywhere; }
 .cmm-composer-create-help { margin: 10px 0 0; }
@@ -1040,7 +1047,8 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 @container cmm-workspace (max-width: 720px) {
     .cmm-composer[data-cmm-appearance] .cmm-composer-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
     .cmm-workspace-modes { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
-    .cmm-composer[data-cmm-appearance] .cmm-composer-body { position: absolute; z-index: 6; top: 0; right: 0; bottom: 0; width: min(400px, calc(100% - 36px)) !important; min-width: 0; max-width: none; box-shadow: var(--cmm-elev-3); }
+    .cmm-composer[data-cmm-appearance] .cmm-composer-body { position: absolute; z-index: 6; inset: 0; width: 100% !important; min-width: 0; max-width: none; box-shadow: none; }
+    .cmm-composer-split.has-body .cmm-composer-stage { visibility: hidden; }
     .cmm-composer-split.has-body .cmm-composer-divider { display: none; }
     .cmm-composer[data-cmm-appearance] .cmm-composer-unsorted { position: absolute; z-index: 6; top: 0; bottom: 0; left: 0; width: min(300px, calc(100% - 36px)); box-shadow: var(--cmm-elev-3); }
     .cmm-composer-sketch-tools button { padding: 5px 7px; }

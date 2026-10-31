@@ -30,7 +30,7 @@ const {chromium}=requireTooling('Composer interaction browser');
   await undo();assert.equal((await state()).root.children[1].children.length,0);await page.keyboard.press('Control+Shift+z');assert.equal((await state()).root.children[1].children[0].title,'Direct child');
   await node('Direct child').click();assert.equal(await page.locator('.cmm-composer-body').isVisible(),false);
   await page.locator('.cmm-composer-body-preview').click();await page.locator('.cmm-composer-body textarea').fill('A body preview\n\nwith **details**');
-  await page.getByRole('button',{name:'Close Body',exact:true}).click();assert.match(await page.locator('.cmm-composer-body-preview').textContent(),/A body preview with details/);
+  await page.getByRole('button',{name:'Back to map',exact:true}).click();assert.match(await page.locator('.cmm-composer-body-preview').textContent(),/A body preview with details/);
   await node('Project Plan').click();await fit();
   const before=await point(node('Project Plan')), oldWidth=(await map.boundingBox()).width, selection=(await state()).selection, zoom=await page.evaluate(()=>window.composerTest.view.viewport.scale);
   await page.getByRole('button',{name:'Ideas',exact:true}).click();
@@ -64,7 +64,7 @@ const {chromium}=requireTooling('Composer interaction browser');
   await card('Seed B').click();await drag(card('Seed B'),card('Direct child'));assert.equal((await state()).unsorted.find(n=>n.title==='Goals').children.length,1);assert.ok((await state()).unsorted.some(n=>n.title==='Seed B'));await undo();
   await page.getByRole('searchbox',{name:'Search ideas',exact:true}).fill('details');assert.equal(await card('Goals').count(),1);assert.equal(await card('Seed B').count(),0);await page.getByRole('searchbox',{name:'Search ideas',exact:true}).fill('');
   await fit();await drag(card('Goals'),node('Scope'));assert.equal((await state()).root.children.find(n=>n.title==='Scope').children[0].children[0].body,'A body preview\n\nwith **details**');
-  assert.equal((await state()).mode,'sketch');await page.getByRole('button',{name:'Structured'}).click();
+  assert.notEqual((await state()).mode,'sketch','adopting an idea preserves the structured workspace');await page.getByRole('button',{name:'Structured'}).click();
   // Hidden inbox auto-opens after a deliberate hover during a drag.
   await page.getByRole('button',{name:'Close Ideas',exact:true}).click();await fit();await start(node('Milestones'));await move(await point(page.locator('.cmm-composer-ideas-entry')));await page.waitForTimeout(450);assert.equal(await page.locator('.cmm-composer-unsorted').isVisible(),true);await page.keyboard.press('Escape');await page.mouse.up();
   assert.equal(await page.locator('.cmm-composer-context button').count(),1);await node('Scope').click({button:'right'});const menuText=await page.getByRole('menu').textContent();assert.ok(!/Add child|Add sibling|Move before|Move after|Move to Unsorted/.test(menuText));await page.getByRole('menuitem',{name:'Duplicate',exact:true}).click();assert.equal((await state()).root.children.filter(n=>n.title==='Scope').length,2);await undo();

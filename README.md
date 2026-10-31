@@ -131,6 +131,23 @@ The build creates `main.js`; install it with `manifest.json` and `styles.css`. U
 
 ## Feedback
 
+Composer drafts live in `.obsidian/plugins/canvas-mind-map/data.json`, separately from Markdown
+notes. Use **Continue a draft** or **Restore Composer Draft** to export all drafts to a JSON backup
+or import a backup as new copies. Back up before uninstalling, deleting plugin data or moving a
+vault. Unsupported draft data is preserved in exports. Vault synchronization settings determine
+whether plugin data travels between devices; concurrent draft edits are not merged.
+
+Before the first DOCX write in an editing session, the plugin saves an original copy next to the
+source with `.cmm-backup-` in its name. A failed backup prevents the write. Close the editing
+session and inspect the copy in Word before restoring it. Paragraphs containing bookmarks,
+comments, references, fields, section breaks or unknown XML remain read-only. Avoid simultaneous
+editing in Word or a synchronization tool.
+
+Import limits: DOCX archives 32 MiB, expanded content 64 MiB / 4096 entries, main XML parts 8 MiB;
+PDF 1000 pages. Split larger files before importing. PDF section text is a page-based preview;
+bookmarks on the same page can show overlapping text. Plugin business logic does not actively
+upload documents or send telemetry; remote resources rendered by Obsidian may still make requests.
+
 [Open an issue](https://github.com/Zenolzx/Canvas-Mind-Map/issues) with your Obsidian and plugin versions, workspace and mode, reproduction steps, and a small shareable source file if possible. Screenshots help explain layout problems; remove private content first.
 
 ## Acknowledgements and license

@@ -12,7 +12,7 @@
     "test:browser": "npm run test:composer-browser && npm run test:writing-browser && npm run test:workspace-design",
     "test:workspace-design": "node scripts/verify-composer-browser.cjs && node scripts/run-workspace-design-browser.cjs",
     "test:composer": "node scripts/verify-composer.cjs && node scripts/verify-composer-tools.cjs && node scripts/verify-composer-interaction.cjs && node scripts/verify-composer-sketch.cjs && node scripts/verify-composer-layout-stability.cjs",
-    "test:composer-browser": "node scripts/verify-composer-browser.cjs && node scripts/run-composer-browser.cjs && node scripts/run-composer-anchor-browser.cjs && node scripts/run-composer-tools-browser.cjs && node scripts/run-composer-interaction-browser.cjs && node scripts/run-composer-sketch-browser.cjs",
+    "test:composer-browser": "node scripts/verify-composer-browser.cjs && node scripts/run-composer-browser.cjs && node scripts/run-composer-anchor-browser.cjs && node scripts/run-composer-tools-browser.cjs && node scripts/run-composer-interaction-browser.cjs && node scripts/run-composer-sketch-browser.cjs && node scripts/run-product-safety-browser.cjs",
     "test:document": "node scripts/verify-document-structure.cjs && node scripts/verify-document-transactions.cjs && node scripts/verify-document-conflicts.cjs && node scripts/verify-section-text.cjs && node scripts/verify-section-history.cjs && node scripts/verify-writing-state.cjs",
     "test:writing-browser": "node scripts/verify-writing-browser.cjs && node scripts/run-writing-browser.cjs",
     "test:section-text": "node scripts/verify-section-text.cjs",

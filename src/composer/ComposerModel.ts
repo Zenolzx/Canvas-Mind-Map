@@ -176,6 +176,8 @@ export class ComposerHistory {
         stack.push(entry);
         // Drop the oldest entries together so the ceiling cannot be crept past one step at a time.
         if (stack.length > ComposerHistory.LIMIT) stack.splice(0, stack.length - ComposerHistory.LIMIT);
+        let bytes = stack.reduce((total, item) => total + JSON.stringify(item).length * 2, 0);
+        while (bytes > 16 * 1024 * 1024 && stack.length > 1) bytes -= JSON.stringify(stack.shift()!).length * 2;
     }
     beginEdit(): void { if (!this.editing) this.editing = clone(this.draft); }
     endEdit(cancel = false): void {

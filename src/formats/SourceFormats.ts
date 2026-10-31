@@ -29,11 +29,14 @@ const nodeList = (parent: Node, name: string): Element[] => {
 };
 const descendants = (parent: Node, name: string): Element[] => {
     const result: Element[] = [];
-    const visit = (node: Node) => { for (let child = node.firstChild; child; child = child.nextSibling) {
-        if (child.nodeType === 1 && (child as Element).localName === name) result.push(child as Element);
-        visit(child);
-    } };
-    visit(parent); return result;
+    const pending = [{ node: parent, depth: 0 }]; let visited = 0;
+    while (pending.length) {
+        const { node, depth } = pending.pop()!;
+        if (depth > 128 || ++visited > 200000) throw new Error('DOCX XML 结构超过安全处理上限。');
+        if (node !== parent && node.nodeType === 1 && (node as Element).localName === name) result.push(node as Element);
+        for (let child = node.lastChild; child; child = child.previousSibling) pending.push({ node: child, depth: depth + 1 });
+    }
+    return result;
 };
 const attr = (element: Element | undefined, name: string): string | undefined =>
     element?.getAttribute(`w:${name}`) ?? element?.getAttribute(name) ?? undefined;
@@ -43,9 +46,22 @@ export interface DocxBlock { element: Element; index: number; headingLevel: numb
 export interface DocxParsed { xml: Document; blocks: DocxBlock[]; body: Element; entries: Record<string, Uint8Array>; model: MindMapModel }
 
 export function parseDocx(data: ArrayBuffer, path: string, title: string): DocxParsed {
-    const entries = unzipSync(new Uint8Array(data));
+    if (data.byteLength > 32 * 1024 * 1024) throw new Error('DOCX 超过 32 MiB 导入上限，请在 Word 中拆分文档。');
+    let expanded = 0, count = 0;
+    const entries = unzipSync(new Uint8Array(data), { filter: entry => {
+        expanded += entry.originalSize; count++;
+        if (count > 4096 || !Number.isSafeInteger(expanded) || expanded > 64 * 1024 * 1024)
+            throw new Error('DOCX 展开内容超过安全导入上限（64 MiB / 4096 项）。');
+        return true;
+    } });
     const documentPart = entries['word/document.xml'];
     if (!documentPart) throw new Error('DOCX 缺少 word/document.xml。');
+    for (const part of ['word/document.xml', 'word/styles.xml']) {
+        const bytes = entries[part]; if (!bytes) continue;
+        if (bytes.length > 8 * 1024 * 1024) throw new Error('DOCX XML 内容过大，请拆分文档。');
+        const text = strFromU8(bytes);
+        if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error('DOCX 不支持 DTD 或自定义实体。');
+    }
     const parser = new DOMParser({ onError: level => {
         if (level !== 'warning') throw new Error('DOCX XML 格式无效。');
     } });
@@ -106,28 +122,48 @@ export function parseDocx(data: ArrayBuffer, path: string, title: string): DocxP
     return { xml, blocks, body, entries, model: { rootId: root.id, nodes, sourceFile: path } };
 }
 
+interface PdfReference { num: number; gen?: number }
+type PdfDestination = [PdfReference | number, ...unknown[]];
+interface PdfOutline { title?: string; dest?: string | PdfDestination | null; items?: PdfOutline[] }
+interface PdfDocument {
+    numPages: number;
+    getPage(index: number): Promise<{ getTextContent(): Promise<{ items: { str?: string }[] }> }>;
+    getOutline(): Promise<PdfOutline[] | null>;
+    getDestination(name: string): Promise<PdfDestination | null>;
+    getPageIndex(reference: PdfReference): Promise<number>;
+    destroy(): Promise<void>;
+}
+interface PdfApi { getDocument(input: { data: Uint8Array }): { promise: Promise<PdfDocument>; destroy(): Promise<void> } }
 async function parsePdf(data: ArrayBuffer, path: string, title: string): Promise<MindMapModel> {
-    const pdfjs = await loadPdfJs();
+    const pdfjs = await loadPdfJs() as PdfApi;
     const task = pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) });
-    let pdf: any;
+    let pdf: PdfDocument | undefined;
     try {
         pdf = await task.promise;
-        const pages: string[] = [];
+        if (pdf.numPages > 1000) throw new Error('PDF 超过 1000 页导入上限，请拆分文档。');
+        const pages: string[] = []; let characters = 0;
         for (let index = 1; index <= pdf.numPages; index++) {
             const content = await (await pdf.getPage(index)).getTextContent();
-            pages.push(content.items.map((item: { str?: string }) => item.str ?? '').join(' ').trim());
+            const text = content.items.map((item: { str?: string }) => item.str ?? '').join(' ').trim();
+            characters += text.length;
+            if (characters > 16 * 1024 * 1024) throw new Error('PDF 可提取文字超过 16 MiB 字符预算，请拆分文档。');
+            pages.push(text);
         }
         if (!pages.some(page => page.length)) throw new Error('PDF 没有可提取的文字；扫描件暂不支持。');
         const root: MindMapNode = { id: 'document', key: '', title, content: pages.join('\n\n'), headingLevel: 0,
             depth: 0, children: [], source: { file: path, line: 1, endLine: pdf.numPages } };
         const nodes = [root];
         const outline = await pdf.getOutline();
-        const visit = async (items: any[], parent: MindMapNode, level: number, prefix: string) => {
+        const visit = async (items: PdfOutline[], parent: MindMapNode, level: number, prefix: string) => {
             for (let index = 0; index < items.length; index++) {
-                const item = items[index]; let page = 1;
+                if (level > 64 || nodes.length >= 10000) throw new Error('PDF 书签结构超过安全处理上限，请拆分文档。');
+                const item = items[index]; if (!item) continue; let page = 1;
                 try {
-                    const destination = typeof item.dest === 'string' ? await pdf.getDestination(item.dest) : item.dest;
-                    if (destination?.[0]) page = (await pdf.getPageIndex(destination[0])) + 1;
+                    const destination = typeof item.dest === 'string' ? await pdf!.getDestination(item.dest) : item.dest;
+                    const target = destination?.[0];
+                    if (typeof target === 'number' && Number.isInteger(target)) page = target + 1;
+                    else if (target && typeof target === 'object') page = (await pdf!.getPageIndex(target)) + 1;
+                    if (page < 1 || page > pdf!.numPages) page = 1;
                 } catch { /* Keep an unresolvable bookmark visible at the document start. */ }
                 const id = `pdf:${prefix}${index}`;
                 const node: MindMapNode = { id, key: id, title: String(item.title || `Page ${page}`), content: pages[page - 1] ?? '',
@@ -157,7 +193,11 @@ export async function readSourceDocument(app: App, file: TFile): Promise<SourceD
         const text = await app.vault.read(file);
         return { format: 'md', text, fingerprint: `${text.length}:${text}`, model: buildMindMapModel(text, { title: file.basename, file: file.path }) };
     }
-    const raw = await app.vault.readBinary(file), fingerprint = binaryFingerprint(raw);
+    const limit = (file.extension === 'docx' ? 32 : 64) * 1024 * 1024;
+    if (file.stat?.size > limit) throw new Error('文档超过导入大小上限，请先拆分文件。');
+    const raw = await app.vault.readBinary(file);
+    if (raw.byteLength > limit) throw new Error('文档超过导入大小上限，请先拆分文件。');
+    const fingerprint = binaryFingerprint(raw);
     if (file.extension === 'docx') {
         const parsed = parseDocx(raw, file.path, file.basename);
         return { format: 'docx', raw, fingerprint, model: parsed.model, text: parsed.model.nodes.map(n => n.content).join('\n') };

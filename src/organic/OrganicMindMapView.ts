@@ -217,12 +217,12 @@ export class OrganicMindMapView extends ItemView {
             const button = writingActions.createEl('button', { text, cls: 'cmm-writing-only' });
             button.onclick = () => { void run(); };
         };
-        action('添加章节', () => this.writing?.inline('sibling'));
-        action('更多…', () => {
+        action(t('添加章节'), () => this.writing?.inline('sibling'));
+        action(t('更多…'), () => {
             const menu = new Menu();
-            menu.addItem(item => item.setTitle('Undo').onClick(() => { void this.writing?.history('undo'); }));
-            menu.addItem(item => item.setTitle('Redo').onClick(() => { void this.writing?.history('redo'); }));
-            menu.addItem(item => item.setTitle('显示 / 隐藏正文').onClick(() => {
+            menu.addItem(item => item.setTitle(t('撤销')).onClick(() => { void this.writing?.history('undo'); }));
+            menu.addItem(item => item.setTitle(t('重做')).onClick(() => { void this.writing?.history('redo'); }));
+            menu.addItem(item => item.setTitle(t('显示 / 隐藏正文')).onClick(() => {
                 this.editorVisible = !this.editorVisible; this.applySplit(); this.app.workspace.requestSaveLayout();
             }));
             const rect = writingActions.getBoundingClientRect(); menu.showAtPosition({ x: rect.left, y: rect.bottom });

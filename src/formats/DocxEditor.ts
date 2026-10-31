@@ -64,6 +64,8 @@ function paragraph(document: Document, text: string, level = 0, template?: Eleme
     run.appendChild(value); p.appendChild(run); return p;
 }
 function replaceHeading(block: DocxBlock, title: string): void {
+    for (const name of ['fldSimple', 'fldChar', 'instrText', 'footnoteReference', 'endnoteReference', 'ins', 'del', 'sdt'])
+        if (descendants(block.element, name).length) throw new Error('此标题含域、引用或修订，标题只读。请在 Word 中修改。');
     // eslint-disable-next-line no-control-regex -- control characters must be detected in this validator
     if (!title.trim() || /[\r\n\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(title))
         throw new Error('标题必须是非空的单行文字，且不能包含控制字符。');
@@ -87,9 +89,24 @@ function directBody(parsed: DocxParsed, id: string): DocxBlock[] {
     return parsed.blocks.slice(heading.index + 1, end);
 }
 export function editableDocxBody(parsed: DocxParsed, id: string): boolean {
-    return directBody(parsed, id).every(block => !block.complex &&
-        !descendants(block.element, 'rPr').length && !descendants(block.element, 'numPr').length &&
-        !descendants(block.element, 'br').length && !descendants(block.element, 'tab').length);
+    // Rebuilding paragraphs is safe only for this deliberately small OOXML grammar.
+    // Unknown elements (bookmarks, comments, fields, footnotes, sections, extensions…) stay read-only.
+    const paragraphProperties = new Set(['pStyle', 'jc', 'spacing', 'ind', 'keepNext', 'keepLines',
+        'widowControl', 'contextualSpacing', 'textAlignment', 'bidi', 'outlineLvl']);
+    const safe = (node: Node, parent: string): boolean => {
+        if (node.nodeType === 3) return parent === 't' || !node.textContent?.trim();
+        if (node.nodeType !== 1) return false;
+        const element = node as Element, name = element.localName;
+        if (element.namespaceURI !== W) return false;
+        const allowed = parent === 'body' ? name === 'p' : parent === 'p' ? name === 'pPr' || name === 'r'
+            : parent === 'pPr' ? paragraphProperties.has(name) : parent === 'r' ? name === 't' : false;
+        if (!allowed) return false;
+        // Paragraph/run metadata would otherwise be discarded by paragraph reconstruction.
+        if ((name === 'p' || name === 'r') && element.attributes.length) return false;
+        for (let child = node.firstChild; child; child = child.nextSibling) if (!safe(child, name)) return false;
+        return true;
+    };
+    return directBody(parsed, id).every(block => safe(block.element, 'body'));
 }
 export function docxBodyText(parsed: DocxParsed, id: string): string {
     return directBody(parsed, id).map(block => block.text).join('\n');
@@ -166,6 +183,9 @@ export class DocxEditor {
     private data: ArrayBuffer;
     private parsed: DocxParsed;
     private fingerprint: string;
+    backupPath?: string;
+    /** Selection derived from actual XML elements, never from a possibly duplicated title. */
+    selection = 'document';
     constructor(private app: App, private file: TFile, data: ArrayBuffer) {
         this.data = data; this.fingerprint = binaryFingerprint(data);
         this.parsed = parseDocx(data, file.path, file.basename);
@@ -187,14 +207,32 @@ export class DocxEditor {
         const current = await this.app.vault.readBinary(this.file);
         if (binaryFingerprint(current) !== this.fingerprint) throw new Error('DOCX 已在外部修改，请刷新导图后重试。');
         const candidate = parseDocx(this.data, this.file.path, this.file.basename);
+        const originalElements = new Set(candidate.blocks.map(block => block.element));
+        let selectedElement = operation.id === 'document' ? undefined : blockFor(candidate, operation.id).element;
         apply(candidate, operation);
+        if (operation.type === 'insert') {
+            for (let child = candidate.body.firstChild; child; child = child.nextSibling)
+                if (child.nodeType === 1 && (child as Element).localName === 'p' && !originalElements.has(child as Element)) selectedElement = child as Element;
+        }
+        let selectedIndex = -1, index = 0;
+        for (let child = candidate.body.firstChild; child; child = child.nextSibling) {
+            if (child.nodeType !== 1 || (child as Element).localName === 'sectPr') continue;
+            if (child === selectedElement) selectedIndex = index;
+            index++;
+        }
         candidate.entries['word/document.xml'] = strToU8(new XMLSerializer().serializeToString(candidate.xml as any));
         const bytes = zipSync(candidate.entries), next = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         const verified = parseDocx(next, this.file.path, this.file.basename);
+        if (!this.backupPath) {
+            const path = `${this.file.path}.cmm-backup-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.docx`;
+            await this.app.vault.createBinary(path, this.data.slice(0));
+            this.backupPath = path;
+        }
         if (binaryFingerprint(await this.app.vault.readBinary(this.file)) !== this.fingerprint)
             throw new Error('DOCX 已在外部修改，请刷新导图后重试。');
         await this.app.vault.modifyBinary(this.file, next);
         this.data = next; this.fingerprint = binaryFingerprint(next); this.parsed = verified;
+        this.selection = verified.model.nodes.some(node => node.id === `docx:${selectedIndex}`) ? `docx:${selectedIndex}` : 'document';
         return verified.model;
         });
     }
@@ -203,6 +241,8 @@ export class DocxEditor {
         const current = await this.app.vault.readBinary(this.file);
         if (binaryFingerprint(current) !== this.fingerprint) throw new Error('DOCX 已在外部修改，不能撤销或重做。');
         const parsed = parseDocx(snapshot, this.file.path, this.file.basename);
+        if (binaryFingerprint(await this.app.vault.readBinary(this.file)) !== this.fingerprint)
+            throw new Error('DOCX 已在外部修改，不能撤销或重做。');
         await this.app.vault.modifyBinary(this.file, snapshot);
         this.data = snapshot; this.fingerprint = binaryFingerprint(snapshot); this.parsed = parsed;
         return parsed.model;

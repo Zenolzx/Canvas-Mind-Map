@@ -17,7 +17,7 @@ const {chromium}=requireTooling('Composer browser');
   await page.keyboard.press('Control+Enter');assert.equal(await page.locator('.cmm-composer-body').isVisible(),true);
   await page.getByRole('button',{name:'Pin',exact:true}).click();assert.equal((await state()).panel,'show');
   await page.getByRole('button',{name:'Pin',exact:true}).click();assert.equal((await state()).panel,'auto');
-  await page.getByRole('button',{name:'Close Body',exact:true}).click();assert.equal(await page.locator('.cmm-composer-body').isVisible(),false);
+  await page.getByRole('button',{name:'Back to map',exact:true}).click();assert.equal(await page.locator('.cmm-composer-body').isVisible(),false);
   for (const title of ['Radial','Compact','Horizontal']) {
    await page.getByRole('button',{name:'View',exact:true}).click();await page.getByRole('menuitem',{name:'Layout',exact:true}).click();await page.getByRole('menuitem',{name:title,exact:true}).click();
   }

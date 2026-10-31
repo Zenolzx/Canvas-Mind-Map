@@ -35,5 +35,14 @@ const {newDraft,newNode,entries,ComposerHistory,exportMarkdown,moveNode,notePath
  const malformed={...draft,panelWidth:Infinity,viewport:{zoom:Infinity,center:{x:0,y:0}},selection:'missing'};
  const safe=new ComposerStore({[draft.draftId]:malformed,unknown:{schemaVersion:99,content:'preserve me'}},async()=>{},{layout:'compact-organic',panelWidth:.45});
  assert.equal(safe.data[draft.draftId].viewport,undefined);assert.equal(safe.data[draft.draftId].panelWidth,.35);assert.equal(safe.persisted.unknown.content,'preserve me');assert.equal(safe.create().layout,'compact-organic');assert.equal(safe.create().panelWidth,.45);
+ const imported=new ComposerStore(undefined,async()=>{});
+ assert.equal(await imported.importBackup(safe.exportBackup()),1);
+ assert.equal(Object.values(imported.data)[0].root.title,draft.root.title);
+ assert.notEqual(Object.keys(imported.data)[0],draft.draftId);assert.equal(imported.unreadableCount,1);
+ const beforeImport=Object.keys(store.data).length;fail=true;
+ await assert.rejects(store.importBackup(safe.exportBackup()));assert.equal(Object.keys(store.data).length,beforeImport);fail=false;
+ await store.flush();store.put(deep);
+ assert.equal(store.statusFor(draft.draftId),'Draft saved');assert.equal(store.statusFor(deep.draftId),'Saving draft…');
+ await store.flush();assert.equal(store.statusFor(deep.draftId),'Draft saved');
  console.log('PASS Composer: export, root behavior, direct bodies, atomic subtree moves, cycles, H6, undo/redo, body structure validation, duplicate title handoff, filenames, multi-draft persistence and save failure recovery');
 })().catch(error=>{console.error(error);process.exitCode=1;});

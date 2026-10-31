@@ -169,6 +169,16 @@ async function run(){
  assert(viewport()===stable,'second tab cannot change first viewport');
  assert(view.isWriting,'second tab mode is independent');
  await peer.onClose();peer.contentEl.remove();
+ const supportedSource=source;
+ for(const marker of ['%%private%%','$$E=mc^2$$']){
+  source='# Restricted\\nInline '+marker+'\\n';
+  assert(await view.writing.refresh(),'restricted source refreshes for reading');
+  assert(view.writing.editor.view.state.readOnly,'unsupported source is read-only before input');
+  assert(view.editorPane.textContent.includes('第')||view.editorPane.textContent.includes('line'),'restriction includes a source line');
+ }
+ source=supportedSource;assert(await view.writing.refresh(),'repaired source refreshes');
+ assert(!view.writing.editor.view.state.readOnly,'repair unlocks editing');
+ log('PASS unsupported inline comment/math opens read-only with source location and repair unlocks');
  log('PASS viewport pan/zoom, selection, Reader children, mode/split resize, rename and read-only Reader');
  window.writingTest={view,app,getSource:()=>source,getWrites:()=>writes};
  log('ALL WRITING BROWSER CHECKS PASSED');window.testDone=true;
