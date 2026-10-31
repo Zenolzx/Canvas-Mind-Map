@@ -18,6 +18,25 @@ node_modules/
 /.agents/
 /skills-lock.json
 
+# Local audits, investigation notes and implementation-process evidence
+/docs/product-readiness-audit.md
+/docs/product-audit-*.md
+/docs/product-design-review-*.md
+/docs/organic-upgrade.md
+/docs/section-editor-feasibility.md
+/docs/mind-map-writing-engine.md
+/docs/images/review/
+
+# Local Office documents (keep source-controlled test fixtures eligible)
+/*.doc
+/*.docx
+/*.xlsx
+/*.pptx
+/docs/**/*.doc
+/docs/**/*.docx
+/docs/**/*.xlsx
+/docs/**/*.pptx
+
 # Obsidian local settings and vault state
 /data.json
 .obsidian/

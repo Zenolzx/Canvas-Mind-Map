@@ -19,7 +19,7 @@ npm run release:prepare
 
 用该目录的三个插件文件在测试仓库安装，确认设置中的版本为 1.2.0，打开已有笔记、已有 Canvas 和已保存草稿。若使用 Enhanced Canvas，按[兼容性说明](enhanced-canvas-compatibility.md)检查对应版本。本次没有移动端实测记录；不要将清单的移动端可加载声明描述成已经完成移动端验收。
 
-先查看 `git status --short` 与 `git diff`，确认本次功能代码、新增兼容模块、测试、文档和图片都在待发布提交中。不要只提交 README 和版本号而漏掉尚未提交的兼容性代码。`docs/product-readiness-audit.md` 等本地审计文件应单独判断是否公开，不要无差别执行 `git add .`。
+先查看 `git status --short` 与 `git diff`，确认本次功能代码、新增兼容模块、测试、用户文档和产品图片都在待发布提交中。不要只提交 README 和版本号而漏掉兼容性代码。本地审计报告、实施过程记录、审核截图和 Office 草稿不随源码发布；这些文件由 `.gitignore` 排除，不要使用 `git add -f` 强制加入。回归测试使用的 `baselines/` 截图需要保留并审查。
 
 选择并提交本次发布文件，推送到 `main`，等待 GitHub 的 `verify` 工作流通过。若推送前又改了源码，重新执行测试和 `npm run release:prepare`，确保附件对应最终提交。
 
