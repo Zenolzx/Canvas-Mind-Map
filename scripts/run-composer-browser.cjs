@@ -18,8 +18,14 @@ const {chromium}=requireTooling('Composer browser');
   await page.getByRole('button',{name:'Pin',exact:true}).click();assert.equal((await state()).panel,'show');
   await page.getByRole('button',{name:'Pin',exact:true}).click();assert.equal((await state()).panel,'auto');
   await page.getByRole('button',{name:'Back to map',exact:true}).click();assert.equal(await page.locator('.cmm-composer-body').isVisible(),false);
-  for (const title of ['Radial','Compact','Horizontal']) {
+  for (const title of ['Radial','Horizontal']) {
    await page.getByRole('button',{name:'View',exact:true}).click();await page.getByRole('menuitem',{name:'Layout',exact:true}).click();await page.getByRole('menuitem',{name:title,exact:true}).click();
+  }
+  for (const density of ['compact','comfortable']) {
+   const layout=(await state()).layout;
+   await page.getByRole('button',{name:'View',exact:true}).click();
+   await page.getByRole('menuitem',{name:'Density: '+density,exact:true}).click();
+   assert.equal((await state()).density,density);assert.equal((await state()).layout,layout,'density preserves direction');
   }
   for (const title of ['Show','Hide','Auto']) {
    await page.getByRole('button',{name:'View',exact:true}).click();await page.getByRole('menuitem',{name:'Body',exact:true}).click();await page.getByRole('menuitem',{name:title,exact:true}).click();

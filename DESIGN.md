@@ -17,6 +17,29 @@ These inform the design; no external UI or artwork is copied into the plugin.
 
 ## Workspace structure
 
+Document navigation follows source order in every automatic layout. Organic and Composer
+horizontal maps grow to the right; two-sided maps allocate contiguous source ranges to
+the right and left, with both sides reading top to bottom. Native dual-axis layouts use
+the same contiguous allocation; radial sectors follow source order clockwise from the top.
+Subtree size must never reorder headings or select their side. Saved branch colours remain
+stable, while legacy side assignments no longer override source order. Manual free-canvas
+positions remain user-owned.
+
+Organic's View menu contains layout, map/outline, auto-fit status and manual refresh. Reading
+is a body-panel activity with breadcrumbs, source-order previous/next and a scoped reading
+action. Search can target titles or full text and lists paths and excerpts. Long documents
+default to a single-sided layout. Fit contains the entire visible map in the actual map pane,
+including beside a reader. Auto-fit follows pane and folded-structure changes. Manual pan,
+zoom, explicit navigation and editing pause it until the user chooses Fit or enables it in
+View. No timeout silently resumes the camera. Saved workspace viewports preserve their mode;
+legacy restored viewports default to manual. Free canvas retains user placement and camera.
+
+Organic and Composer share an ordered outline using the same selection and folding state.
+Wide flat outlines use temporary groups of twelve, without modifying source headings.
+Export is one preview dialog with independent scope, format and themed-paper choices.
+Full exports ignore temporary folding and focus; branch exports include the full selected
+subtree; visible exports include the current displayed structure.
+
 - Header: document name and save status at left, three explicit mode tabs in the centre,
   search/view/appearance/document actions at right. Save feedback is a live status region.
 - Left: 260px ideas inbox, with a dedicated capture field, search and draggable idea cards.
@@ -34,8 +57,8 @@ writing uses the full pane below the header; the map is hidden and inert until B
 Escape from the editor). The mode tabs remain accessible. Resizing a pane preserves the selected
 node's screen position, with only the minimum necessary visibility adjustment.
 
-When fitting a map beside the body, the smallest visible heading stays at least 12px on screen.
-Large maps remain pannable instead of shrinking into unreadable thumbnails. Explicitly closing
+Explicit branch focus may keep the smallest visible heading at least 12px on screen.
+Explicit Fit always shows the entire visible structure, including beside the body. Closing
 the body restores access to the whole canvas. Controls must pass hit-testing checks in narrow panes.
 
 ## Themes and material
@@ -72,14 +95,14 @@ topics use a raised-paper fill and a fine boundary. Text always uses the theme's
 Branch colours are stable across edits, with one tapered curve per connection.
 
 The shared type ladder is `[30, 21, 17, 15, 14, 13, 12]`, with the normal composer using 1x metrics
-and compact mode using .88x. Layout measurement and SVG paint use the same typeface. The shared
+and compact density preserving that scale while reducing spacing. Layout measurement and SVG paint use the same typeface. The shared
 radius ladder remains 4 / 6 / 9 / 14px. Selection, hover, search and drag targets have separate
 states. Low zoom hides secondary creation/status marks.
 
 SVG presentation attributes own baseline node fills, strokes, radii, type and branch marks.
 CSS owns interaction states and workspace chrome. Export uses the same renderer and resolves
 theme variables to concrete colours. Plain exports and optional themed-paper SVG/PNG exports
-are separate menu choices. The portable themed-paper export is procedural; it does not embed
+are choices in the export preview dialog. The portable themed-paper export is procedural; it does not embed
 the user's custom photo background.
 
 ## Implementation ownership
@@ -106,3 +129,10 @@ raster wallpaper payload or full-pane blur is required for the default design.
 Review the generated screenshots at normal size, including empty, populated, writing, light,
 dark and narrow states. Record deliberate baseline changes only after reviewing them. A real
 Obsidian run is also required because fixture chrome cannot substitute for the host's styles.
+
+Layout direction and density are independent. The View menu offers radial/horizontal and
+comfortable/compact density. Legacy compact maps migrate to radial with compact density.
+For overviews with more than 30 visible nodes and text below 12 screen pixels, a pane-level
+hint offers readable node navigation or outline. Reading explicitly pauses auto-fit;
+Fit continues to contain the entire visible map and resumes following. No document edits
+or synthetic headings are needed to make a flat long document navigable.

@@ -132,8 +132,9 @@ const isPresetBlock = selector =>
 {
     if (fs.existsSync('main.js')) {
         const size = fs.statSync('main.js').size;
-        assert.ok(size < 760 * 1024,
-            `main.js is ${(size / 1024).toFixed(0)} KB; the budget is 760 KB (the removed wallpapers were 352 KB of it)`);
+        // 8 KB added for independent density, legacy migration and readable overview controls.
+        assert.ok(size < 768 * 1024,
+            `main.js is ${(size / 1024).toFixed(0)} KB; the budget is 768 KB (the removed wallpapers were 352 KB of it)`);
         const base64 = (fs.readFileSync('main.js', 'utf8').match(/data:image\/[a-z]+;base64,/g) ?? []).length;
         // markdown_it ships one matching regex literal; anything beyond that is an inlined asset.
         assert.ok(base64 <= 1, `main.js inlines ${base64} base64 images; only markdown-it's regex literal is expected`);

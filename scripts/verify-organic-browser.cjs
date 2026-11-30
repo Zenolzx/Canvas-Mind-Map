@@ -109,7 +109,7 @@ assert(view.contentEl.querySelector('.cmm-organic-search span').textContent==='N
 view.toolbar.closeSearch();await view.onClose();
 assert(saved.files['note.md'].focusNode===b,'focus persistence');
 const reopened=new OrganicMindMapView({app},store);await reopened.onOpen();await reopened.setState({file:'note.md'},{history:false});
-assert(reopened.state.focusNode===b && reopened.scale===zoom && reopened.state.layout==='compact-organic','tab restore');
+assert(reopened.state.focusNode===b && reopened.scale===zoom && reopened.state.layout==='organic-radial' && reopened.state.density==='compact','tab restore');
 file.path='folder/moved.md';store.rename('note.md',file.path);reopened.sourceRenamed('note.md',file.path);await pause(20);
 assert(reopened.getState().file===file.path && store.get(file.path),'file move');
 source='# Entire replacement\\n## New document';await reopened.loadSource(file,false);assert(reopened.state.focusNode===null,'deleted focus');

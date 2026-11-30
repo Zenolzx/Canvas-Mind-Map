@@ -5,7 +5,7 @@ import { windowTimers } from '../design/timers';
 export class ComposerStore {
     readonly data: Record<string, ComposerDraft> = Object.create(null);
     private unsupported: Record<string, unknown> = Object.create(null);
-    preferences: { layout: ComposerDraft['layout']; panelWidth: number } = { layout: 'organic-horizontal', panelWidth: .35 };
+    preferences: { density?: ComposerDraft['density']; layout: ComposerDraft['layout']; panelWidth: number } = { layout: 'organic-horizontal', panelWidth: .35 };
     get persisted(): Record<string, unknown> { return { ...this.unsupported, ...this.data }; }
     get unreadableCount(): number { return Object.keys(this.unsupported).length; }
     private timer?: ReturnType<typeof setTimeout>;
@@ -48,6 +48,8 @@ export class ComposerStore {
         if (preferences && typeof preferences === 'object') {
             const p = preferences as typeof this.preferences;
             if (['organic-horizontal', 'organic-radial', 'compact-organic'].includes(p.layout)) this.preferences.layout = p.layout;
+            this.preferences.density = p.density === 'compact' || p.layout === 'compact-organic' ? 'compact' : 'comfortable';
+            if (this.preferences.layout === 'compact-organic') this.preferences.layout = 'organic-radial';
             if (Number.isFinite(p.panelWidth)) this.preferences.panelWidth = Math.max(.2, Math.min(.7, p.panelWidth));
         }
         if (saved && typeof saved === 'object') for (const [id, raw] of Object.entries(saved)) {
@@ -79,7 +81,7 @@ export class ComposerStore {
         this.timer = this.timers.set(() => { void this.flush().catch(() => {}); }, 500);
     }
     put(draft: ComposerDraft): void {
-        this.preferences = { layout: draft.layout, panelWidth: draft.panelWidth };
+        this.preferences = { density: draft.density, layout: draft.layout, panelWidth: draft.panelWidth };
         this.data[draft.draftId] = clone(draft); this.revision++;
         this.draftRevisions.set(draft.draftId, this.revision); this.draftStatuses.set(draft.draftId, 'Saving draft…');
         this.report('Saving draft…');

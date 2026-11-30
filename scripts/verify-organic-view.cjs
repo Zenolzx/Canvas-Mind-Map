@@ -4,12 +4,14 @@ const esbuild = require('esbuild');
 const vm = require('node:vm');
 const notices = [], rendered = [];
 class Element {
-    constructor() { this.children = []; this.style = { setProperty() {} }; this.classList = { toggle() {} }; }
+    constructor() { this.children = []; this.style = { setProperty() {} }; this.classList = { toggle() {} }; this.ownerDocument = { activeElement: null }; }
     createEl(tag, options = {}) { const el = new Element(); el.tag = tag; el.text = options.text; this.children.push(el); return el; }
     createDiv(options) { return this.createEl('div', options); }
+    createSpan(options) { return this.createEl('span', options); }
     empty() { this.children = []; }
     setCssProps(props) { Object.assign(this.style, props); }
     setAttribute() {}
+    addEventListener() {}
 }
 class Component { load() {} unload() { this.unloaded = true; } }
 
@@ -34,7 +36,7 @@ const { OrganicMindMapView } = sandbox.module.exports;
     // parallax contract against a decorated preset, which is where it applies.
     const view = new OrganicMindMapView({ app }, undefined, undefined, undefined, () => 'ink');
     const paper = new Map();
-    view.svg = { clientWidth: 1000, clientHeight: 700, style: { setProperty: (key, value) => paper.set(key, value) } };
+    view.svg = { clientWidth: 1000, clientHeight: 700, parentElement: new Element(), after() {}, classList: { toggle() {} }, style: { setProperty: (key, value) => paper.set(key, value) } };
     view.scene = { setAttribute() {}, querySelectorAll: () => [] };
     view.status = {}; view.measure = (text, size) => text.length * size * 0.6;
     view.renderer = { render: (scene, result, callbacks) => { actions = callbacks; } };

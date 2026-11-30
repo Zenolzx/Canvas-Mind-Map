@@ -59,10 +59,15 @@ export function renderOrganicSettings(container: HTMLElement, plugin: CanvasMind
             plugin.settings.organic.rememberState = value; await plugin.saveSettings();
         }));
     new Setting(container).setName(t('默认 Organic 布局')).addDropdown(dropdown => dropdown
-        .addOptions({ 'organic-radial': 'Organic Radial', 'organic-horizontal': 'Organic Horizontal', 'compact-organic': 'Compact Organic' })
+        .addOptions({ 'organic-radial': t('放射布局'), 'organic-horizontal': t('水平布局') })
         .setValue(plugin.settings.organic.defaultLayout).onChange(async value => {
-            plugin.settings.organic.defaultLayout = value === 'organic-horizontal' || value === 'compact-organic' ? value : 'organic-radial';
+            plugin.settings.organic.defaultLayout = value === 'organic-horizontal' ? value : 'organic-radial';
             await plugin.saveSettings();
+        }));
+    new Setting(container).setName(t('显示密度')).addDropdown(dropdown => dropdown
+        .addOptions({ comfortable: t('密度：舒适'), compact: t('密度：紧凑') })
+        .setValue(plugin.settings.organic.defaultDensity ?? 'comfortable').onChange(async value => {
+            plugin.settings.organic.defaultDensity = value === 'compact' ? 'compact' : 'comfortable'; await plugin.saveSettings();
         }));
     new Setting(container).setName(t('重置已保存的 Organic 视图状态')).addButton(button =>
         button.setButtonText(t('重置')).onClick(async () => { await plugin.organicStates.reset(); }));

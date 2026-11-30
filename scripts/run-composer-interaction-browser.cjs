@@ -32,6 +32,8 @@ const {chromium}=requireTooling('Composer interaction browser');
   await page.locator('.cmm-composer-body-preview').click();await page.locator('.cmm-composer-body textarea').fill('A body preview\n\nwith **details**');
   await page.getByRole('button',{name:'Back to map',exact:true}).click();assert.match(await page.locator('.cmm-composer-body-preview').textContent(),/A body preview with details/);
   await node('Project Plan').click();await fit();
+  // Manual zoom owns the viewport; opening a drawer must preserve that work position.
+  await page.getByRole('button',{name:'Reset zoom',exact:true}).click();
   const before=await point(node('Project Plan')), oldWidth=(await map.boundingBox()).width, selection=(await state()).selection, zoom=await page.evaluate(()=>window.composerTest.view.viewport.scale);
   await page.getByRole('button',{name:'Ideas',exact:true}).click();
   const after=await point(node('Project Plan')),opened=(await map.boundingBox()),sidebar=await page.locator('.cmm-composer-unsorted').boundingBox();
@@ -68,7 +70,7 @@ const {chromium}=requireTooling('Composer interaction browser');
   // Hidden inbox auto-opens after a deliberate hover during a drag.
   await page.getByRole('button',{name:'Close Ideas',exact:true}).click();await fit();await start(node('Milestones'));await move(await point(page.locator('.cmm-composer-ideas-entry')));await page.waitForTimeout(450);assert.equal(await page.locator('.cmm-composer-unsorted').isVisible(),true);await page.keyboard.press('Escape');await page.mouse.up();
   assert.equal(await page.locator('.cmm-composer-context button').count(),1);await node('Scope').click({button:'right'});const menuText=await page.getByRole('menu').textContent();assert.ok(!/Add child|Add sibling|Move before|Move after|Move to Unsorted/.test(menuText));await page.getByRole('menuitem',{name:'Duplicate',exact:true}).click();assert.equal((await state()).root.children.filter(n=>n.title==='Scope').length,2);await undo();
-  for(const layout of ['Radial','Compact','Horizontal']) {await page.getByRole('button',{name:'View',exact:true}).click();await page.getByRole('menuitem',{name:'Layout',exact:true}).click();await page.getByRole('menuitem',{name:layout,exact:true}).click();assert.ok((await map.boundingBox()).width>240);}
+  for(const layout of ['Radial','Horizontal']) {await page.getByRole('button',{name:'View',exact:true}).click();await page.getByRole('menuitem',{name:'Layout',exact:true}).click();await page.getByRole('menuitem',{name:layout,exact:true}).click();assert.ok((await map.boundingBox()).width>240);}
   await page.mouse.move(4,4);await page.waitForTimeout(60);
   const inboxEn=await page.screenshot({animations: 'disabled', path:'tmp/composer-browser/composer-inbox-en.png'});
   expectScreenshot('composer-inbox-en', inboxEn);
@@ -80,6 +82,7 @@ const {chromium}=requireTooling('Composer interaction browser');
   await page.getByRole('button',{name:'灵感箱',exact:true}).click();await page.getByRole('textbox',{name:'记录一个想法…',exact:true}).fill('双语灵感');await page.getByRole('textbox',{name:'记录一个想法…',exact:true}).press('Enter');assert.equal((await state()).unsorted[0].title,'双语灵感');
   await page.getByRole('button',{name:'更多',exact:true}).click();await page.getByRole('menuitem',{name:'草稿',exact:true}).click();await page.getByRole('menuitem',{name:'从模板新建',exact:true}).click();assert.equal(await page.getByRole('button',{name:'项目计划',exact:true}).count(),1);await page.evaluate(()=>document.querySelector('.test-modal').remove());
   await page.getByRole('button',{name:'创建笔记',exact:true}).click();await page.getByRole('button',{name:'预览 Markdown',exact:true}).click();assert.match(await page.getByRole('alert').textContent(),/灵感箱/);await page.getByRole('button',{name:'取消',exact:true}).click();
+  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(requestAnimationFrame);window.composerTest.view.fit();await new Promise(requestAnimationFrame);});
   const inboxZh=await page.screenshot({animations: 'disabled', path:'tmp/composer-browser/composer-inbox-zh.png'});
   expectScreenshot('composer-inbox-zh', inboxZh);
   const languageDraft=await state();await page.getByRole('textbox',{name:'记录一个想法…',exact:true}).fill('Still typing');await page.evaluate(()=>window.composerTest.setLanguage('en'));assert.equal(await capture.inputValue(),'Still typing');assert.equal((await state()).root.title,languageDraft.root.title);assert.deepEqual((await state()).unsorted,languageDraft.unsorted);assert.equal(await page.getByRole('button',{name:'Create Note',exact:true}).count(),1);

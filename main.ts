@@ -128,7 +128,7 @@ export default class CanvasMindMapPlugin extends Plugin {
             const view = this.app.workspace.getActiveViewOfType(OrganicMindMapView);
             if (!view) return false; if (!checking) void view.refresh(); return true;
         } });
-        this.addCommand({ id: 'open-organic-mind-map', name: t('以 Organic 模式打开笔记'),
+        this.addCommand({ id: 'open-organic-mind-map', name: t('打开文档脑图'),
             checkCallback: checking => {
                 const file = this.app.workspace.getActiveFile();
                 if (!file || !supportedSource(file)) return false;
@@ -138,7 +138,7 @@ export default class CanvasMindMapPlugin extends Plugin {
         });
         this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
             if (file instanceof TFile && supportedSource(file)) menu.addItem(item => item
-                .setTitle(t('以 Organic 模式打开笔记')).setIcon('git-fork').onClick(() => this.openOrganic(file)));
+                .setTitle(t('打开文档脑图')).setIcon('git-fork').onClick(() => this.openOrganic(file)));
         }));
         this.enhancedInterop = new EnhancedCanvasInterop(this.app);
         this.enhancedInterop.refresh();

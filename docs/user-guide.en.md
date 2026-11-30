@@ -38,15 +38,17 @@ PDF uses its bookmarks as the mind-map structure and extracts selectable page te
 
 Organic opens in its own tab and never converts or overwrites a `.canvas` file. In View mode, a sole top-level heading becomes the center; otherwise the note name is used. Notes without headings show the note name. Initially the center (depth 0) and two descendant levels are visible. Click a heading to open its source line, including repeated headings; use the small +/− controls to fold branches. Folding preserves branch color, side, order and the clicked heading's screen position.
 
-Drag the background to pan or scroll to zoom around the pointer. The toolbar groups search, Focus, Reading and layout as navigation controls, with export, refresh, fit and zoom alongside them; the tool group scrolls horizontally in a narrow pane. With the background focused, arrow keys pan, +/− zoom and 0 fits the map. Headings and fold controls are keyboard accessible.
+Drag the background to pan or scroll to zoom around the pointer. The toolbar keeps Search, Focus and View together; View contains layout, density, map/outline, auto-fit and refresh. Export, Fit and zoom remain directly accessible. With the background focused, arrow keys pan, +/− zoom and 0 fits the map. Headings and fold controls are keyboard accessible.
 
 Organic automatically refreshes after source changes (500ms debounce), preserving matched heading state and the viewport. **Refresh** remains available. Heading identity is reconciled using section content and hierarchy; ambiguous edits safely discard unmatched state. Source navigation still checks for stale content before jumping.
 
-Use **Search headings** or Ctrl/Cmd+F inside Organic to search all headings, including folded descendants. Enter/Shift+Enter moves between results; Esc clears search, and unmatched queries show **No results**. Right-click a heading to **Focus branch** or **Read this branch**. Focus shows its subtree and ancestor path; Reading follows Markdown order with ↑/↓ and smooth viewport movement. Search outside a focused branch temporarily suspends Focus and restores it when cleared. Temporary expansion does not overwrite manual folding.
+Use **Search headings** or Ctrl/Cmd+F inside Organic to search titles or full text, including folded descendants, with section paths and excerpts. Enter/Shift+Enter moves between results; Esc clears search, and unmatched queries show **No results**. Right-click a heading to **Focus branch** or **Read this branch**. Focus shows its subtree and ancestor path; Reading follows Markdown order with ↑/↓ and smooth viewport movement. Search outside a focused branch temporarily suspends Focus and restores it when cleared. Temporary expansion does not overwrite manual folding.
 
-The layout selector offers **Radial**, **Horizontal**, and **Compact**. Fold animations respect reduced motion. **Export → SVG / PNG** saves the current visible structure (including Focus and folding) next to the source note, with numbered filenames to avoid overwriting. PNG defaults to 2x; 1x/2x/3x are available in settings. Very large PNG dimensions are rejected with a suggestion to reduce scale or use SVG.
+View offers **Radial** and **Horizontal**, independently of **Comfortable / Compact** spacing. Compact keeps normal font sizes; legacy Compact layouts restore as Radial with compact density. Automatic layouts follow source order. Fold animations respect reduced motion. **Export** opens a preview with SVG/PNG, entire structure/selected branch/visible structure and themed-paper options. Entire and branch exports include folded descendants. Files are saved next to the source note with numbered filenames to avoid overwriting. PNG defaults to 2x; 1x/2x/3x are available in settings. Very large PNG dimensions are rejected with a suggestion to reduce scale or use SVG.
 
 Folding, zoom, viewport center, Focus, Reading position, selection and layout are stored in plugin data by source path. Rename/move migrates saved state; deletion removes it. Multiple tabs interact independently; the most recent user interaction owns the saved state. Settings provide automatic refresh, remembered state/reset, default layout, animation/duration and PNG scale. **View** explores the note; **Edit** writes changes to the source Markdown and provides its own editing history.
+
+New long documents open horizontally. Fit contains the whole visible map; small-text overviews offer Read current node or Outline. Outline shares selection and folding with the map; temporary section groups never modify the document. The reader provides breadcrumbs, previous/next section and reading in source order. Auto-fit follows pane and fold changes until manual navigation or editing pauses it. Fit resumes following. Restored viewports retain their saved framing.
 
 ## Composer / New Mind Map Document
 
@@ -124,7 +126,7 @@ Excluding an Idea excludes its whole branch. Whenever any content is excluded, t
 | Ctrl/Cmd+F | Open Composer search while the map has focus |
 | Background drag / wheel / `+` / `-` / `0` | Pan / zoom / zoom / fit |
 
-Horizontal, Radial and Compact reuse Organic's layout and renderer. Composer remembers its layout and panel width defaults independently of Organic.
+Horizontal and Radial, with independent comfortable/compact density, reuse Organic's layout and renderer. Composer remembers layout, density and panel width defaults independently of Organic.
 
 Composer, Inbox, draft management, templates and Create Note follow the plugin's **Automatic / English / 简体中文** language setting. Organic's View/Edit and Reader buttons, layout labels, and some status messages also use the selected language. Open Composer views update when the setting changes; command-palette names update after reloading the plugin. Existing titles and bodies are never translated. Draft schema version 1 remains compatible; unfinished inline titles are not autosaved until committed.
 

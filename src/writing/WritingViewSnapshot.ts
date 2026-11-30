@@ -14,7 +14,7 @@ export function normalizeWritingSnapshot(raw: unknown): WritingViewSnapshot | un
     if (!raw || typeof raw !== 'object') return;
     const value = raw as WritingViewSnapshot, viewport = value.viewport;
     if (typeof value.fingerprint !== 'string' || value.fingerprint.length > 100 || !Array.isArray(value.collapsed) ||
-        !Array.isArray(value.styles) || !viewport || !Number.isFinite(viewport.zoom) || viewport.zoom < .05 || viewport.zoom > 4 ||
+        !Array.isArray(value.styles) || !viewport || !Number.isFinite(viewport.zoom) || viewport.zoom < .001 || viewport.zoom > 4 ||
         !Number.isFinite(viewport.center?.x) || !Number.isFinite(viewport.center?.y)) return;
     const offset = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= -1;
     return { fingerprint: value.fingerprint, selected: offset(value.selected) ? value.selected : null,
@@ -46,6 +46,6 @@ export function restoreWritingView(raw: unknown, doc: DocumentStructure, state: 
         const id = ids.get(style.start); if (id) state.branchStyles[id] = { color: style.color, side: style.side };
     }
     const viewport = saved.viewport;
-    if (viewport && Number.isFinite(viewport.zoom) && viewport.zoom >= .05 && viewport.zoom <= 4 &&
+    if (viewport && Number.isFinite(viewport.zoom) && viewport.zoom >= .001 && viewport.zoom <= 4 &&
         Number.isFinite(viewport.center?.x) && Number.isFinite(viewport.center?.y)) return viewport;
 }

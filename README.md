@@ -16,7 +16,7 @@ Turn notes into navigable mind maps, write beside your outline, or start with a 
 
 Canvas Mind Map connects three parts of working with ideas: **understanding what you already have, arranging what comes next, and writing the result**. Explore an existing document in Organic, build a new one in Composer, or work with ordinary cards in Native Canvas.
 
-This README describes **1.2.0**. See the [release notes](docs/release-1.2.0.md) for changes from 1.1.1.
+This README describes **1.3.0**. See the [release notes](docs/release-1.3.0.md) for changes from 1.2.0.
 
 ## A workspace for the whole idea
 
@@ -37,7 +37,9 @@ This README describes **1.2.0**. See the [release notes](docs/release-1.2.0.md) 
 
 ### Organic — understand and develop an existing document
 
-Open a supported file as a mind map. Search headings even inside folded branches, focus on a subtree, or follow the document in reading order. Use Radial, Horizontal or Compact layouts; export the visible map as SVG or PNG.
+Open a supported file as a mind map. Search titles or full text with paths and excerpts, focus on a subtree, or use previous/next section controls in the reader. Switch between radial/horizontal maps and an outline, with independent comfortable/compact spacing that preserves font sizes. The export preview offers the entire structure, selected subtree or visible structure, SVG/PNG and themed paper.
+
+Long-document overviews with small text offer Read current node and Outline actions. Reading pauses auto-fit; Fit restores the complete overview and following. Legacy compact layouts migrate to radial with compact density.
 
 Switch to **Edit** to work on Markdown or supported DOCX sections. The map holds the structure while the side editor holds the selected section's direct body. Rename headings, add siblings and children, or drag a whole section to a new place.
 
@@ -73,7 +75,7 @@ Reload Obsidian and enable the plugin. GitHub's automatic **Source code** archiv
 
 ### Open your first map
 
-1. **Existing document:** right-click a `.md`, `.docx` or `.pdf` file → **Open note in Organic mode**. Choose View to explore or Edit to write to a supported source.
+1. **Existing document:** right-click a `.md`, `.docx` or `.pdf` file → **Open document mind map**. Choose View to explore or Edit to write to a supported source.
 2. **New document:** run **New Mind Map Document** from the command palette or ribbon. Name the draft, add branches, write, then choose **Create Note**.
 3. **Native Canvas:** select a supported file card or a text card containing headings → right-click → **Generate collapsible mind map**.
 
@@ -118,7 +120,7 @@ The **local 1.0.29 modification with an early mind-map engine** also has an expl
 
 - [Complete user guide](docs/user-guide.en.md): workflows, shortcuts, export options, drafts and recovery.
 - [Writing mode](docs/mind-map-writing-mode.md): section editing, source changes and conflict handling.
-- [1.2.0 release notes](docs/release-1.2.0.md) · [Release procedure](docs/releasing.zh-CN.md).
+- [1.3.0 release notes](docs/release-1.3.0.md) · [Release procedure](docs/releasing.zh-CN.md).
 
 To build from source with Node.js and npm:
 

@@ -11,8 +11,11 @@ layoutReady();assert.equal(ready,0);assert.equal(failures,0,'an unloaded Canvas 
 available=true;for(const fn of [...timers.values()])fn();assert.equal(ready,1,'deferred construction is retried after layout-ready');
 const before=attempts;events.get('window-open')();assert.ok(attempts>before,'a new window is inspected after initial success');assert.equal(ready,1,'readiness counts once');
 events.get('file-open')();events.get('active-leaf-change')();assert.equal(ready,1);
-broken=true;events.get('layout-change')();events.get('layout-change')();assert.equal(failures,1,'the same real failure is reported once');
-broken=false;events.get('layout-change')();broken=true;events.get('layout-change')();assert.equal(failures,2,'recovery resets error deduplication');
+broken=true;events.get('layout-change')();assert.equal(failures,0,'an initial failure waits for deferred construction');
+broken=false;for(const fn of [...timers.values()])fn();assert.equal(failures,0,'transient construction failure recovers silently');
+broken=true;events.get('layout-change')();for(const fn of [...timers.values()])fn();assert.equal(failures,1,'persistent failure is reported after retries');
+events.get('layout-change')();for(const fn of [...timers.values()])fn();assert.equal(failures,1,'the same real failure is reported once');
+broken=false;events.get('layout-change')();broken=true;events.get('layout-change')();for(const fn of [...timers.values()])fn();assert.equal(failures,1,'recovery does not re-enable repeated notices for the same error');
 const pending=[...timers.values()];cleanups.forEach(fn=>fn());const end=attempts;
 pending.forEach(fn=>fn());events.get('layout-change')();layoutReady();assert.equal(attempts,end,'unload prevents delayed callbacks from reattaching hooks');assert.equal(timers.size,0);
 console.log('PASS Canvas compatibility: delayed construction, future windows, capability errors, deduplication, recovery and unload');

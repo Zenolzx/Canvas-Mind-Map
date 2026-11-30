@@ -33,6 +33,12 @@ const { OrganicInteractionController } = load('src/organic/OrganicInteractionCon
     assert.deepEqual(reopened.get('a.md').viewport, saved.viewport);
     assert.equal(reopened.get('a.md').readerVisible, true);
     assert.equal(reopened.get('a.md').splitRatio, .67);
+    const compactStore = new OrganicStateStore({version:1, files:{'compact.md':{...saved,layout:'organic-horizontal',density:'compact'}}},async()=>{},()=>true);
+    assert.equal(compactStore.get('compact.md').density,'compact','density survives normalized disk restore');
+    assert.equal(compactStore.get('compact.md').layout,'organic-horizontal');
+    const legacyState=new OrganicViewState();legacyState.restore({...saved,layout:'compact-organic'},buildMindMapModel('# A',{title:'A'}));
+    assert.equal(legacyState.layout,'organic-radial');assert.equal(legacyState.density,'compact');
+
     reopened.rename('a.md', 'folder/a.md'); assert.equal(reopened.get('a.md'), undefined);
     assert.ok(reopened.get('folder/a.md')); reopened.remove('folder/a.md'); await reopened.flush();
     assert.equal(reopened.get('folder/a.md'), undefined);

@@ -1019,7 +1019,7 @@ export class CanvasMindmap {
             if (!this.integrationErrorReported) {
                 this.integrationErrorReported = true;
                 console.error('Canvas Mind Map: integration callback failed', error);
-                new Notice(t('Canvas 导图集成未能挂载，部分命令可能不可用。请确认 Obsidian 版本并查看控制台。'), 10000);
+                new Notice(t('Canvas 导图运行异常，请查看控制台中的具体错误。'), 10000);
             }
         }
     }

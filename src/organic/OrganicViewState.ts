@@ -14,6 +14,7 @@ export interface SavedOrganicState {
     reading: { rootNode: string | null; currentNode: string | null };
     selectedNode: string | null;
     layout: OrganicLayoutStyle;
+    density?: 'comfortable' | 'compact';
     branchStyles?: Record<string, { color: string; side: number }>;
     writing?: { enabled: boolean; splitRatio: number; editorVisible: boolean; snapshot?: WritingViewSnapshot };
 }
@@ -25,12 +26,14 @@ export class OrganicViewState {
     reading = { rootNode: null as string | null, currentNode: null as string | null };
     selectedNode: string | null = null;
     layout: OrganicLayoutStyle = 'organic-radial';
+    density: 'comfortable' | 'compact' = 'comfortable';
     branchStyles: Record<string, { color: string; side: number }> = Object.create(null);
 
-    reset(model: MindMapModel, layout: OrganicLayoutStyle): void {
+    reset(model: MindMapModel, layout: OrganicLayoutStyle, density?: 'comfortable' | 'compact'): void {
         this.collapsed = new Set(model.nodes.filter(n => n.depth >= 2 && n.children.length).map(n => n.id));
         this.focusNode = null; this.selectedNode = null;
-        this.reading = { rootNode: null, currentNode: null }; this.layout = layout;
+        this.reading = { rootNode: null, currentNode: null }; this.layout = layout === 'compact-organic' ? 'organic-radial' : layout;
+        this.density = density ?? (layout === 'compact-organic' ? 'compact' : 'comfortable');
         this.branchStyles = Object.create(null);
     }
     restore(saved: SavedOrganicState, model: MindMapModel): void {
@@ -39,7 +42,8 @@ export class OrganicViewState {
         this.collapsed = new Set(saved.collapsed.filter(id => ids.has(id)));
         this.focusNode = valid(saved.focusNode); this.selectedNode = valid(saved.selectedNode);
         this.reading = { rootNode: valid(saved.reading.rootNode), currentNode: valid(saved.reading.currentNode) };
-        this.layout = saved.layout;
+        this.layout = saved.layout === 'compact-organic' ? 'organic-radial' : saved.layout;
+        this.density = saved.density === 'compact' || saved.layout === 'compact-organic' ? 'compact' : 'comfortable';
         this.branchStyles = saved.branchStyles ?? Object.create(null);
     }
 }

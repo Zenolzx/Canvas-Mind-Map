@@ -29,6 +29,15 @@ const { chromium } = requireTooling('Product safety browser');
   // Reopen from the saved store, not the previous view's in-memory state.
   await page.evaluate(async () => { const v = window.composerTest.view; v.closed = false; await v.onOpen(); await v.setState({ draftId: v.draft.draftId }, { history: false }); });
   assert.equal(await page.evaluate(() => window.composerTest.view.draft.root.children[1].title), 'Persisted sibling');
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Map / outline', exact: true }).click();
+  assert.equal(await page.locator('.cmm-ordered-outline').isVisible(), true);
+  assert.equal(await page.locator('.cmm-composer-stage > svg').isVisible(), false);
+  await page.locator('.cmm-ordered-outline').getByRole('button', { name: 'Persisted sibling', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.composerTest.view.node().title), 'Persisted sibling');
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Map / outline', exact: true }).click();
+  assert.equal(await page.locator('.cmm-composer-stage > svg').isVisible(), true);
   await page.getByRole('button', { name: 'Writing', exact: true }).click();
   await page.setViewportSize({ width: 480, height: 900 });
   await page.waitForFunction(() => window.composerTest.view.stage.inert);

@@ -80,12 +80,14 @@ export interface OrganicSettings {
     animationDuration: number;
     pngScale: number;
     rememberState: boolean;
+    defaultDensity?: 'comfortable' | 'compact';
     defaultLayout: 'organic-radial' | 'organic-horizontal' | 'compact-organic';
 }
 export function normalizeOrganicSettings(value: unknown): OrganicSettings {
     const input = value && typeof value === 'object' ? value as Partial<OrganicSettings> : {};
     return { pngScale: input.pngScale === 1 || input.pngScale === 3 ? input.pngScale : 2, animation: input.animation !== false,
         animationDuration: typeof input.animationDuration === 'number' && Number.isFinite(input.animationDuration) ? Math.max(0, Math.min(500, input.animationDuration)) : 200,
-        autoRefresh: input.autoRefresh !== false, rememberState: input.rememberState !== false, defaultLayout:
-        input.defaultLayout === 'organic-horizontal' || input.defaultLayout === 'compact-organic' ? input.defaultLayout : 'organic-radial' };
+        autoRefresh: input.autoRefresh !== false, rememberState: input.rememberState !== false,
+        defaultDensity: input.defaultDensity === 'compact' || input.defaultLayout === 'compact-organic' ? 'compact' : 'comfortable', defaultLayout:
+        input.defaultLayout === 'organic-horizontal' ? input.defaultLayout : 'organic-radial' };
 }

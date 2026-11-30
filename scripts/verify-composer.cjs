@@ -34,7 +34,7 @@ const {newDraft,newNode,entries,ComposerHistory,exportMarkdown,moveNode,notePath
  await store.remove(deep.draftId);assert.equal(store.data[deep.draftId],undefined);
  const malformed={...draft,panelWidth:Infinity,viewport:{zoom:Infinity,center:{x:0,y:0}},selection:'missing'};
  const safe=new ComposerStore({[draft.draftId]:malformed,unknown:{schemaVersion:99,content:'preserve me'}},async()=>{},{layout:'compact-organic',panelWidth:.45});
- assert.equal(safe.data[draft.draftId].viewport,undefined);assert.equal(safe.data[draft.draftId].panelWidth,.35);assert.equal(safe.persisted.unknown.content,'preserve me');assert.equal(safe.create().layout,'compact-organic');assert.equal(safe.create().panelWidth,.45);
+ assert.equal(safe.data[draft.draftId].viewport,undefined);assert.equal(safe.data[draft.draftId].panelWidth,.35);assert.equal(safe.persisted.unknown.content,'preserve me');assert.equal(safe.create().layout,'organic-radial');assert.equal(safe.create().density,'compact');assert.equal(safe.create().panelWidth,.45);
  const imported=new ComposerStore(undefined,async()=>{});
  assert.equal(await imported.importBackup(safe.exportBackup()),1);
  assert.equal(Object.values(imported.data)[0].root.title,draft.root.title);

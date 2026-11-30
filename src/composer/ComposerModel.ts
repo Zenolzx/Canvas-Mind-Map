@@ -20,6 +20,7 @@ export interface SketchState {
 export interface ComposerDraft {
     schemaVersion: 1; draftId: string; root: ComposerNode; rootAsHeading: boolean;
     targetFolder: string; createdAt: number; updatedAt: number;
+    density?: 'comfortable' | 'compact';
     layout: OrganicLayoutStyle; selection: string; panel: 'auto' | 'show' | 'hide'; panelWidth: number;
     viewport?: { zoom: number; center: { x: number; y: number } };
     createdPath?: string;
@@ -69,12 +70,14 @@ export function normalizeDraft(raw: unknown): ComposerDraft {
     if (typeof draft.frontmatter !== 'string') draft.frontmatter = '';
     if (!all.some(e => e.node.id === draft.selection)) draft.selection = draft.root.id;
     if (!['organic-horizontal', 'organic-radial', 'compact-organic'].includes(draft.layout)) draft.layout = 'organic-horizontal';
+    draft.density = draft.density === 'compact' || draft.layout === 'compact-organic' ? 'compact' : 'comfortable';
+    if (draft.layout === 'compact-organic') draft.layout = 'organic-radial';
     if (!['auto', 'show', 'hide'].includes(draft.panel)) draft.panel = 'auto';
     draft.panelWidth = Number.isFinite(draft.panelWidth) ? Math.max(.2, Math.min(.7, draft.panelWidth)) : .35;
     if (!Number.isFinite(draft.updatedAt)) draft.updatedAt = Date.now();
     if (!Number.isFinite(draft.createdAt)) draft.createdAt = draft.updatedAt;
     const v = draft.viewport;
-    if (!v || !Number.isFinite(v.zoom) || v.zoom < .05 || v.zoom > 4 || !Number.isFinite(v.center?.x) || !Number.isFinite(v.center?.y)) delete draft.viewport;
+    if (!v || !Number.isFinite(v.zoom) || v.zoom < .001 || v.zoom > 4 || !Number.isFinite(v.center?.x) || !Number.isFinite(v.center?.y)) delete draft.viewport;
     if (typeof draft.createdPath !== 'string') delete draft.createdPath;
     return draft;
 }

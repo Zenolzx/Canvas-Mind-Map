@@ -23,6 +23,7 @@ export interface OrganicLayoutOptions {
     measureText: (text: string, fontSize: number, fontWeight: number) => number;
     maxTextWidth?: number;
     style?: OrganicLayoutStyle;
+    density?: 'comfortable' | 'compact';
     referenceModel?: MindMapModel;
     branchStyles?: Record<string, { color: string; side: number }>;
     siblingGap?: number; baseReach?: number; depthDecay?: number;
@@ -44,7 +45,7 @@ interface Subtree { nodes: OrganicNode[]; minY: number; maxY: number }
 /** Pure geometry: weighted angular proposals, followed by whole-subtree collision packing. */
 export class OrganicLayoutEngine {
     layout(model: MindMapModel, options: OrganicLayoutOptions, previous?: OrganicLayoutResult): OrganicLayoutResult {
-        const config = { ...DEFAULT_OPTIONS, ...STYLE_OPTIONS[options.style ?? 'organic-radial'], ...options };
+        const config = { ...DEFAULT_OPTIONS, ...STYLE_OPTIONS[options.style ?? 'organic-radial'], ...(options.density === 'compact' ? { siblingGap: 12, baseReach: 96 } : {}), ...options };
         const lookup = new Map(model.nodes.map(n => [n.id, n]));
         const root = lookup.get(model.rootId)!;
         const reference = options.referenceModel ?? model;
@@ -94,7 +95,7 @@ export class OrganicLayoutEngine {
             const total = ids.reduce((sum, id) => sum + weights.get(id)!, 0);
             return ids.map(id => {
                 const share = span * weights.get(id)! / total;
-                const direction = cursor + share / 2; cursor += share;
+                const direction = sign > 0 ? cursor + share / 2 : 2 * axis - cursor - share / 2; cursor += share;
                 return { id, direction, span: share };
             });
         };
@@ -102,7 +103,7 @@ export class OrganicLayoutEngine {
             // Seed the cursor from the parent's own near edge so the first child clears the parent
             // card. Starting at -Infinity let a child sit flush against its parent when the
             // proposed angle happened to place it there, leaving a 0.5px visual gap.
-            const parentEdge = sign > 0 ? parent.y + parent.height : -parent.y;
+            const parentEdge = parent.y + parent.height;
             let cursor = parentEdge + config.siblingGap;
             const base = config.baseReach * Math.pow(config.depthDecay, parent.depth);
             const exit = parent.x + (sign > 0 ? parent.width : 0);
@@ -110,13 +111,13 @@ export class OrganicLayoutEngine {
                 const relative = child.angle - (sign > 0 ? 0 : Math.PI);
                 const reach = base * (0.82 + 0.18 * Math.cos(relative));
                 const proposed = Math.sin(child.angle) * base;
-                const minimum = sign > 0 ? child.tree.minY : -child.tree.maxY;
-                const position = Math.max(sign * proposed, cursor - minimum);
-                translate(child.tree, exit + sign * reach, sign * position);
+                const minimum = child.tree.minY;
+                const position = Math.max(proposed, cursor - minimum);
+                translate(child.tree, exit + sign * reach, position);
                 // Separation follows the angular divergence as well as subtree size.
                 // Equal-height labels therefore need not fall into equally spaced rows.
                 const angularGap = base * 0.16 * Math.abs(Math.sin(child.angle - parent.direction));
-                cursor = (sign > 0 ? child.tree.maxY : -child.tree.minY) + config.siblingGap + angularGap;
+                cursor = child.tree.maxY + config.siblingGap + angularGap;
             }
             if (!children.length) return [];
             const min = Math.min(...children.map(c => c.tree.minY)), max = Math.max(...children.map(c => c.tree.maxY));
@@ -134,23 +135,16 @@ export class OrganicLayoutEngine {
             return { nodes, minY: Math.min(...nodes.map(n => n.y)),
                 maxY: Math.max(...nodes.map(n => n.y + n.height + (n.children ? 20 : 0))) };
         };
-        // Complete-tree weights keep side and color stable through collapse and expansion.
-        const sides = new Map<string, number>(), totals = [0, 0], groups: string[][] = [[], []];
+        // Complete source order owns sides; saved styles preserve colour identity only.
+        const sides = new Map<string, number>(), groups: string[][] = [[], []];
         const branchStyles: Record<string, { color: string; side: number }> = Object.create(null);
         const prior = options.branchStyles ?? previous?.branchStyles ?? {};
-        for (const id of fullRoot.children) {
-            const saved = prior[id];
-            if (!saved) continue;
-            sides.set(id, saved.side);
-            totals[saved.side] = (totals[saved.side] ?? 0) + (weights.get(id) ?? 0);
-            branchStyles[id] = saved;
-        }
-        for (const id of [...fullRoot.children].sort((a, b) => (weights.get(b) ?? 0) - (weights.get(a) ?? 0))) {
-            if (sides.has(id)) continue;
-            const side = (totals[0] ?? 0) <= (totals[1] ?? 0) ? 0 : 1;
-            sides.set(id, side); totals[side] = (totals[side] ?? 0) + (weights.get(id) ?? 0);
+        for (const [index, id] of fullRoot.children.entries()) {
+            // Contiguous source ranges, never weight balancing or historic random sides.
+            const side = options.style === 'organic-horizontal' || index < Math.ceil(fullRoot.children.length / 2) ? 0 : 1;
+            sides.set(id, side);
             const used = new Set(Object.values(branchStyles).map(s => s.color));
-            branchStyles[id] = { side, color: pickBranchToken(used, fullRoot.children.indexOf(id)) };
+            branchStyles[id] = { side, color: prior[id]?.color ?? pickBranchToken(used, index) };
         }
         root.children.forEach(id => groups[sides.get(id) ?? 0]?.push(id));
         const center = make(root, root.id, 'var(--cmm-ink, currentColor)', 0, 1); center.x = -center.width / 2;

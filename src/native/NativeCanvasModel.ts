@@ -119,11 +119,12 @@ export function assignAngles(nodes: AllCanvasNodeData[], rootId: string): void {
             cursor += width;
         }
     };
-    allocate(rootId, -Math.PI, Math.PI * 2);
+    allocate(rootId, -Math.PI / 2, Math.PI * 2);
 }
 
 /** Adapt native metadata to a pure measured-card layout. */
 export function placeNodes(data: CanvasData, rootId: string, candidates: Set<string>, anchorId?: string): void {
+    assignAngles(data.nodes, rootId);
     const tree = treeNodes(data, rootId), root = tree.find(n => n.id === rootId);
     if (!root) return;
     const hidden = hiddenNodes(data.nodes), ids = new Set(tree.map(n => n.id));
@@ -263,10 +264,9 @@ export function layoutFocusedSubtree(data: CanvasData, options: FocusLayoutOptio
         const branches = children.get(focus.id) ?? [];
         if (dual) {
             const groups: [AllCanvasNodeData[], AllCanvasNodeData[]] = [[], []];
-            let totals = [0, 0];
-            for (const branch of [...branches].sort((a, b) => (spans.get(b.id) ?? 0) - (spans.get(a.id) ?? 0))) {
-                const index = (totals[0] ?? 0) <= (totals[1] ?? 0) ? 0 : 1;
-                groups[index]?.push(branch); totals[index] = (totals[index] ?? 0) + (spans.get(branch.id) ?? 0);
+            for (const [position, branch] of branches.entries()) {
+                const index = position < Math.ceil(branches.length / 2) ? 0 : 1;
+                groups[index]?.push(branch);
             }
             placeBranch(groups[0], vertical ? anchor.x : anchor.y, 1);
             placeBranch(groups[1], vertical ? anchor.x : anchor.y, -1);

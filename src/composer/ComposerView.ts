@@ -1,5 +1,8 @@
+import { ReadabilityHint, readNode } from '../organic/ReadabilityHint';
 import { AppearancePicker } from '../appearance/AppearancePicker';
-import { ct } from '../i18n';
+import { ct, t } from '../i18n';
+import { OrderedOutline } from '../organic/OrderedOutline';
+import { ViewportFitPolicy } from '../organic/ViewportFitPolicy';
 import { App, ItemView, Menu, Modal, Notice, parseYaml, Platform, Scope, setIcon, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import { OrganicLayoutEngine, OrganicLayoutResult } from '../organic/OrganicLayoutEngine';
 import { DEFAULT_SURFACE, OrganicMindMapRenderer, svgElement } from '../organic/OrganicMindMapRenderer';
@@ -24,6 +27,11 @@ export class ComposerView extends ItemView {
     private renderer = new OrganicMindMapRenderer();
     private viewport = new OrganicViewportController();
     private result?: OrganicLayoutResult;
+    private outline?: OrderedOutline;
+    private outlineVisible = false;
+    private readability?: ReadabilityHint;
+    private fitPolicy = new ViewportFitPolicy();
+    private autoFitFrame?: number;
     /**
      * Branch identity carried between renders. The layout engine re-derives each top-level
      * branch's side from subtree weight when it has no memory, so adding a single child reorders
@@ -69,8 +77,9 @@ export class ComposerView extends ItemView {
     sourceRenamed(oldPath: string, newPath: string): void { if (this.draft.createdPath === oldPath) { this.draft.createdPath = newPath; this.remember(); } }
     sourceDeleted(path: string): void { if (this.draft.createdPath === path) { delete this.draft.createdPath; this.remember(); } }
     focusMap(): void { this.stage.focus(); }
-    getState(): Record<string, unknown> { return { draftId: this.draft.draftId }; }
-    async setState(state: { draftId?: string; targetFolder?: string }, result: { history: boolean }): Promise<void> {
+    getState(): Record<string, unknown> { return { draftId: this.draft.draftId, outline: this.outlineVisible, autoFit: this.fitPolicy.enabled }; }
+    async setState(state: { draftId?: string; targetFolder?: string; outline?: boolean; autoFit?: boolean }, result: { history: boolean }): Promise<void> {
+        this.outlineVisible = state.outline === true;
         this.endTitleEdit(); this.dragCleanup?.();
         const draft = state.draftId && this.store.data[state.draftId];
         if (state.draftId && !draft) { new Notice(ct('This draft could not be found. Open a saved draft from Restore Composer Draft.')); }
@@ -80,17 +89,22 @@ export class ComposerView extends ItemView {
         // anything on screen.
         this.branchStyles = {};
         this.result = undefined;
+        this.fitPolicy.resume();
         this.initialized = true; this.store.put(this.draft);
         this.render();
         if (this.draft.viewport) {
+            this.fitPolicy.pause();
             this.viewport.scale = this.draft.viewport.zoom;
             this.viewport.center(this.draft.viewport.center, this.svg.clientWidth || 800, this.svg.clientHeight || 600); this.transform();
         } else this.fit();
+        if (state.autoFit === true) { this.fitPolicy.resume(); this.queueAutoFit(); }
+        else if (state.autoFit === false) this.fitPolicy.pause();
         await super.setState(state, result);
     }
     async onOpen(): Promise<void> {
         this.surfaceCleanups.splice(0).forEach(cleanup => cleanup()); this.layoutRect = undefined; this.resizing = true;
         if (!this.registeredCleanup) { this.registeredCleanup = true; this.register(() => { this.surfaceCleanups.splice(0).forEach(cleanup => cleanup()); this.dragCleanup?.(); this.viewport.cancel(); this.renderer.close(); }); }
+        this.outline = undefined; this.readability = undefined;
         this.contentEl.empty(); this.contentEl.addClass('cmm-organic-view', 'cmm-composer');
         // Touch devices have no hover, so hover-only affordances are promoted to always-on.
         if (Platform.isMobile) this.contentEl.addClass('is-touch');
@@ -231,6 +245,7 @@ export class ComposerView extends ItemView {
             menu.addItem(item => item.setTitle(ct('Convert to heading')).onClick(() => this.convertNote(id)));
             menu.addItem(item => item.setTitle(ct('Delete')).onClick(() => { this.selectedNote = id; this.deleteSketchSelection(); })); menu.showAtMouseEvent(event); });
         this.listen(this.stage, 'wheel', event => {
+            this.fitPolicy.pause();
             event.preventDefault(); const bounds = this.svg.getBoundingClientRect();
             this.viewport.zoom(Math.exp(-event.deltaY * .001), event.clientX - bounds.left, event.clientY - bounds.top); this.transform(); this.rememberViewport();
         }, { passive: false });
@@ -254,6 +269,8 @@ export class ComposerView extends ItemView {
         this.transform(); this.stage.focus();
     }
     async onClose(): Promise<void> {
+        if (this.autoFitFrame !== undefined) this.contentEl.ownerDocument.defaultView?.cancelAnimationFrame(this.autoFitFrame);
+        this.autoFitFrame = undefined;
         this.endTitleEdit(); this.closed = true;
         this.dragCleanup?.(); this.surfaceCleanups.splice(0).forEach(cleanup => cleanup());
         if (this.initialized) { this.remember(); try { await this.store.flush(); } catch { this.recovery(); } }
@@ -276,6 +293,7 @@ export class ComposerView extends ItemView {
         setIcon(button, icon); button.setAttribute('aria-label', label); button.title = label;
     }
     private change(edit: (draft: ComposerDraft) => void, group = '', render = true, anchorEdit = true): boolean {
+        this.fitPolicy.pause();
         const anchor = this.draft.selection;
         try { this.history.change(edit, group); if (render) { this.render(anchorEdit, anchor); this.ensureVisible(); } this.remember(); return true; }
         catch (error) { new Notice(ct((error as Error).message)); return false; }
@@ -301,6 +319,9 @@ export class ComposerView extends ItemView {
             : status === 'Draft not saved yet' ? ct('Not saved yet')
             : ct(status);
         if (this.status.textContent !== label) this.status.textContent = label;
+        this.status.title = this.draft.createdPath
+            ? t('已创建笔记：{path}；此草稿单独保存，不反向同步。', { path: this.draft.createdPath })
+            : t('草稿保存在插件数据中，尚未创建 Markdown 笔记。可在“草稿与恢复”中备份。');
     }
     private render(anchor = false, anchorId = this.draft.selection): void {
         if (!this.scene) return;
@@ -315,7 +336,7 @@ export class ComposerView extends ItemView {
         const matches = searchDraft(this.draft, this.query, this.searchScope);
         this.searchIndex = matches.length ? Math.min(this.searchIndex, matches.length - 1) : 0;
         const projection = composerProjection(this.draft, matches[this.searchIndex]);
-        const automatic = this.engine.layout(projection.model, { style: this.draft.layout, fontScale: this.draft.layout === 'compact-organic' ? .88 : 1, branchWidth: 2.4,
+        const automatic = this.engine.layout(projection.model, { style: this.draft.layout, density: this.draft.density, fontScale: 1, branchWidth: 2.4,
             collapsed: projection.collapsed, branchStyles: this.branchStyles, referenceModel: projection.reference,
             measureText: (text, size, weight) => { context.font = `${weight} ${size}px ${this.measureFamily}`; return context.measureText(text).width; } });
         if (automatic.branchStyles) this.branchStyles = automatic.branchStyles;
@@ -333,6 +354,7 @@ export class ComposerView extends ItemView {
             : palette ? branch.color : 'var(--cmm-branch)'; });
         this.result = next;
         this.renderer.render(this.scene, next, { navigate: (id, event) => this.select(id, event), toggle: id => {
+            const following = this.fitPolicy.enabled;
             this.endTitleEdit();
             this.change(draft => {
                 const node = this.node(id, draft); node.collapsed = !node.collapsed;
@@ -345,6 +367,7 @@ export class ComposerView extends ItemView {
                     if (!draft.selections.length) draft.selections = [draft.selection];
                 }
             });
+            if (following) { this.fitPolicy.resume(); this.queueAutoFit(); }
         },
             toggleLabel: collapsed => collapsed ? ct('Expand branch') : ct('Collapse branch'), selected: this.selectedNote ? null : this.draft.selection,
             matches: new Set(matches), currentMatch: matches[this.searchIndex],
@@ -399,7 +422,13 @@ export class ComposerView extends ItemView {
                         { d: 'M3 8 L7 12 L13 4', fill: 'none', stroke: 'var(--text-on-accent)', 'stroke-width': 2 })] : []));
             } else check?.remove();
         }
-        this.transform(); this.syncBody(); this.applyPanel(); this.updateStatus();
+        this.outline ??= new OrderedOutline(this.stage);
+        const showOutline = this.outlineVisible && this.draft.mode !== 'sketch';
+        this.outline.element.hidden = !showOutline;
+        this.svg.classList.toggle('cmm-map-hidden', showOutline);
+        if (showOutline) this.outline.render(projection.model, projection.collapsed, this.draft.selection,
+            id => this.select(id), id => this.change(draft => { const node = this.node(id, draft); node.collapsed = !node.collapsed; }), new Set(matches));
+        this.transform(); this.syncBody(); this.applyPanel(); this.updateStatus(); this.queueAutoFit();
         this.renderDrawer();
         this.searchLabel.textContent = matches.length ? `${this.searchIndex + 1} / ${matches.length}` : this.query ? ct('No results') : '';
         this.documentButton.textContent = this.draft.root.title || ct('Untitled');
@@ -425,6 +454,14 @@ export class ComposerView extends ItemView {
         return this.metricContext;
     }
     private transform(): void {
+        this.readability ??= new ReadabilityHint(this.stage, () => {
+            if (!this.result) return;
+            this.fitPolicy.pause();
+            readNode(this.result, this.viewport, this.draft.selection, this.svg.clientWidth, this.svg.clientHeight);
+            this.transform(); this.remember();
+        }, () => { this.outlineVisible = true; this.render(); this.app.workspace.requestSaveLayout(); });
+        this.readability.update(this.result, this.viewport.scale, this.outlineVisible || this.draft.mode === 'sketch' || this.editingActive || !this.fitPolicy.enabled);
+
         this.contentEl.classList.toggle('is-overview', this.viewport.scale < .55);
         if (this.zoomLabel) this.zoomLabel.textContent = Math.round(this.viewport.scale * 100) + '%';
         this.scene.setAttribute('transform', `translate(${this.viewport.offset.x} ${this.viewport.offset.y}) scale(${this.viewport.scale})`);
@@ -432,15 +469,25 @@ export class ComposerView extends ItemView {
     }
     private fit(): void {
         if (!this.result) return;
+        this.fitPolicy.resume();
         this.viewport.fit(this.result.bounds, this.svg.clientWidth || 800, this.svg.clientHeight || 600);
-        if (this.split.classList.contains('has-body')) {
-            const minimum = 12 / Math.min(...this.result.nodes.map(node => node.fontSize));
-            if (this.viewport.scale < minimum) this.viewport.zoom(minimum / this.viewport.scale, this.svg.clientWidth / 2, this.svg.clientHeight / 2);
-            this.ensureVisible();
-        }
         this.transform(); this.remember();
     }
-    private zoom(factor: number): void { this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.rememberViewport(); }
+    private queueAutoFit(): void {
+        const win = this.contentEl.ownerDocument?.defaultView;
+        if (!win || this.autoFitFrame !== undefined) return;
+        this.autoFitFrame = win.requestAnimationFrame(() => {
+            this.autoFitFrame = undefined;
+            if (this.closed || !this.result || this.outlineVisible || this.draft.mode === 'sketch') return;
+            const target = this.contentEl.ownerDocument.activeElement;
+            const blocked = this.editingActive || !!target?.closest('input, textarea, [contenteditable="true"]');
+            const structure = this.result.nodes.map(node => `${node.id}:${node.children}:${node.collapsed}`).join('|');
+            if (!this.fitPolicy.changed(this.svg.clientWidth, this.svg.clientHeight, structure, blocked)) return;
+            this.viewport.fit(this.result.bounds, this.svg.clientWidth, this.svg.clientHeight);
+            this.transform(); this.rememberViewport();
+        });
+    }
+    private zoom(factor: number): void { this.fitPolicy.pause(); this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.rememberViewport(); }
     private select(id: string, event?: MouseEvent | KeyboardEvent): void {
         this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined;
         this.finishName?.(); const previous = this.selected;
@@ -500,6 +547,7 @@ export class ComposerView extends ItemView {
         if (!this.svg || this.resizing) return;
         const rect = this.svg.getBoundingClientRect(), old = this.layoutRect;
         this.layoutRect = rect;
+        if (this.fitPolicy.enabled && this.draft.mode !== 'sketch') { this.queueAutoFit(); return; }
         if (!old || !rect.width || (old.left === rect.left && old.top === rect.top && old.width === rect.width && old.height === rect.height)) return;
         this.resizing = true;
         const node = this.result?.nodes.find(n => n.id === this.draft.selection);
@@ -1097,7 +1145,8 @@ export class ComposerView extends ItemView {
             if (e.pointerId !== event.pointerId) return;
             if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
             const first = !moved; moved = true; e.preventDefault();
-            if (!id) this.viewport.pan(e.clientX - last.x, e.clientY - last.y);
+            this.fitPolicy.pause();
+            if (!id) { this.fitPolicy.pause(); this.viewport.pan(e.clientX - last.x, e.clientY - last.y); }
             last = { x: e.clientX, y: e.clientY }; this.transform();
             if (id) { feedback(); if (first) { this.contentEl.classList.add('is-dragging'); frame = win.requestAnimationFrame(tick); } }
         };
@@ -1164,10 +1213,17 @@ export class ComposerView extends ItemView {
             item.setTitle(title); const entry = item as typeof item & { setSubmenu?: () => Menu };
             if (entry.setSubmenu) build(entry.setSubmenu()); else { item.setDisabled(true); build(menu); }
         });
+        menu.addItem(item => item.setTitle(t('脑图 / 大纲')).setChecked(this.outlineVisible).onClick(() => {
+            this.outlineVisible = !this.outlineVisible; this.render(); this.app.workspace.requestSaveLayout();
+        }));
+        menu.addItem(item => item.setTitle(t(this.fitPolicy.enabled ? '自动适应画布' : '自动适应画布（已暂停）')).setChecked(this.fitPolicy.enabled).onClick(() => {
+            if (this.fitPolicy.enabled) { this.fitPolicy.pause(); this.transform(); } else this.fit(); this.remember();
+        }));
         section(ct('Layout'), menu => {
-        for (const [value, title] of [['organic-radial', ct('Radial')], ['organic-horizontal', ct('Horizontal')], ['compact-organic', ct('Compact')]] as const)
+        for (const [value, title] of [['organic-radial', ct('Radial')], ['organic-horizontal', ct('Horizontal')]] as const)
             menu.addItem(item => item.setTitle(title).setChecked(this.draft.layout === value).onClick(() => { this.draft.layout = value; this.render(); this.fit(); this.remember(); }));
         });
+        for (const value of ['comfortable', 'compact'] as const) menu.addItem(item => item.setTitle(t(value === 'compact' ? '密度：紧凑' : '密度：舒适')).setChecked((this.draft.density ?? 'comfortable') === value).onClick(() => { this.draft.density = value; this.render(); this.fit(); this.remember(); }));
         section(ct('Body'), menu => {
         for (const value of ['auto', 'show', 'hide'] as const) menu.addItem(item => item.setTitle(ct((value[0] ?? '').toUpperCase() + value.slice(1))).setChecked(this.draft.panel === value).onClick(() => { this.draft.panel = value; this.autoPanel = false; this.applyPanel(); this.remember(); }));
         });

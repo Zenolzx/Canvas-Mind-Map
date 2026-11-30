@@ -64,7 +64,7 @@ function normalize(value: unknown): SavedOrganicState | undefined {
     if (!value || typeof value !== 'object') return;
     const s = value as SavedOrganicState, v = s.viewport;
     if (typeof s.fingerprint !== 'string' || !Array.isArray(s.collapsed) || !v ||
-        !Number.isFinite(v.zoom) || v.zoom < 0.05 || v.zoom > 4 || !v.center ||
+        !Number.isFinite(v.zoom) || v.zoom < 0.001 || v.zoom > 4 || !v.center ||
         !Number.isFinite(v.center.x) || !Number.isFinite(v.center.y)) return;
     const id = (value: unknown) => typeof value === 'string' ? value : null;
     const identities = Array.isArray(s.identities) ? s.identities.filter(n => n && typeof n.id === 'string' &&
@@ -80,5 +80,5 @@ function normalize(value: unknown): SavedOrganicState | undefined {
     return { readerVisible: s.readerVisible === true, splitRatio: Number.isFinite(s.splitRatio) ? Math.max(.25, Math.min(.8, s.splitRatio!)) : undefined, fingerprint: s.fingerprint, identities, branchStyles, writing, collapsed: s.collapsed.filter(x => typeof x === 'string'),
         viewport: { zoom: v.zoom, center: { ...v.center } }, focusNode: id(s.focusNode), selectedNode: id(s.selectedNode),
         reading: { rootNode: id(s.reading?.rootNode), currentNode: id(s.reading?.currentNode) },
-        layout: s.layout === 'organic-horizontal' || s.layout === 'compact-organic' ? s.layout : 'organic-radial' };
+        density: s.density === 'compact' ? 'compact' : undefined, layout: s.layout === 'organic-horizontal' || s.layout === 'compact-organic' ? s.layout : 'organic-radial' };
 }

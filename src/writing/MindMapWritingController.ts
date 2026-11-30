@@ -290,7 +290,8 @@ export class MindMapWritingController {
         }
         if (!this.validatedDrop.error) {
             drag.operation = operation;
-            this.preview.textContent = `${zone === 'child' ? '作为子章节' : zone === 'before' ? '插入之前' : '插入之后'}：${this.document.sections.get(id)?.headingText ?? 'Document'}`;
+            const descendants = (nodeId: string): number => (this.document.sections.get(nodeId)?.children ?? []).reduce((sum, child) => sum + 1 + descendants(child), 0);
+            this.preview.textContent = `${zone === 'child' ? '作为子章节' : zone === 'before' ? '插入之前' : '插入之后'}：${this.document.sections.get(id)?.headingText ?? 'Document'} · ${t('移动整个章节，含 {count} 个子章节', { count: descendants(drag.id) })}`;
             target.classList.add('cmm-writing-drop-target');
         } else this.preview.textContent = `不可放置：${this.validatedDrop.error}`;
     }

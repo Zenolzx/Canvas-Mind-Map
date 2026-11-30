@@ -8,7 +8,7 @@ export class OrganicViewportController {
     }
     zoom(factor: number, x: number, y: number): void {
         this.cancel();
-        const next = Math.max(0.05, Math.min(4, this.scale * factor)), ratio = next / this.scale;
+        const next = Math.max(0.001, Math.min(4, this.scale * factor)), ratio = next / this.scale;
         this.offset = { x: x - (x - this.offset.x) * ratio, y: y - (y - this.offset.y) * ratio };
         this.scale = next;
     }
@@ -22,7 +22,7 @@ export class OrganicViewportController {
         const candidates = [1.25];
         if (boundsWidth && paneWidth) candidates.push(paneWidth / boundsWidth);
         if (boundsHeight && paneHeight) candidates.push(paneHeight / boundsHeight);
-        this.scale = Math.max(0.05, Math.min(...candidates));
+        this.scale = Math.max(0.001, Math.min(...candidates));
         const centre = { x: bounds.x + boundsWidth / 2, y: bounds.y + boundsHeight / 2 };
         this.center(Number.isFinite(centre.x) && Number.isFinite(centre.y) ? centre : { x: 0, y: 0 }, width, height);
     }

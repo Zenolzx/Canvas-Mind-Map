@@ -1,3 +1,4 @@
+import { ReadabilityHint, readNode } from './ReadabilityHint';
 import { Component, ItemView, MarkdownRenderer, Menu, Notice, Platform, Scope, TFile, WorkspaceLeaf } from 'obsidian';
 import { buildMindMapModel, MindMapModel } from '../core/MindMapModel';
 import { t } from '../i18n';
@@ -14,6 +15,9 @@ import { OrganicIdentity, reconcileOrganicModel } from './OrganicNodeIdentity';
 import { OrganicInteractionController } from './OrganicInteractionController';
 import { OrganicToolbar } from './OrganicToolbar';
 import { OrganicExportService } from './OrganicExportService';
+import { OrderedOutline } from './OrderedOutline';
+import { ViewportFitPolicy } from './ViewportFitPolicy';
+import { openOrganicExport } from './OrganicExportDialog';
 import { DocumentStructure, DocumentStructureParser, projectDocumentMindMap, DOCUMENT_ROOT } from '../document';
 import { MindMapWritingController, countWritingWords } from '../writing/MindMapWritingController';
 import { ObsidianDocumentHost } from '../writing/ObsidianDocumentHost';
@@ -36,6 +40,11 @@ export class OrganicMindMapView extends ItemView {
     private stateOwner = {};
     private interaction = new OrganicInteractionController(this.state);
     private toolbar?: OrganicToolbar;
+    private outline?: OrderedOutline;
+    private outlineVisible = false;
+    private readability?: ReadabilityHint;
+    private readerScroll = new Map<string, number>();
+    private readerNode?: string;
     private exporting = false;
     private viewport = new OrganicViewportController();
     private sourcePath?: string;
@@ -49,6 +58,8 @@ export class OrganicMindMapView extends ItemView {
     /** Root chosen for the open document; decided once per load, never per edit. */
     private writingRootId?: string | null;
     private searchViewport?: SavedOrganicState['viewport'];
+    private fitPolicy = new ViewportFitPolicy();
+    private autoFitFrame?: number;
     private get collapsed() { return this.state.collapsed; }
     private set collapsed(value: Set<string>) { this.state.collapsed = value; }
     private svg!: SVGSVGElement;
@@ -88,9 +99,10 @@ export class OrganicMindMapView extends ItemView {
     getDisplayText(): string { return this.file ? `${this.file.basename} · Organic` : 'Organic Mind Map'; }
     getIcon(): string { return 'git-fork'; }
     getState(): Record<string, unknown> { return { viewport: this.viewport.snapshot(this.svg.clientWidth || 800, this.svg.clientHeight || 600), file: this.sourcePath, writing: this.isWriting, splitRatio: this.splitRatio,
-        editorVisible: this.editorVisible, readerVisible: this.readerVisible, writingState: this.writing ? captureWritingView(this.writing.document, this.state,
+        editorVisible: this.editorVisible, readerVisible: this.readerVisible, outline: this.outlineVisible, autoFit: this.fitPolicy.enabled, writingState: this.writing ? captureWritingView(this.writing.document, this.state,
             this.viewport.snapshot(this.svg.clientWidth || 800, this.svg.clientHeight || 600)) : this.pendingWritingState }; }
-    async setState(state: { file?: string; writing?: boolean; splitRatio?: number; editorVisible?: boolean; readerVisible?: boolean; viewport?: SavedOrganicState['viewport']; writingState?: unknown; composerLayout?: SavedOrganicState['layout'] }, result: { history: boolean }): Promise<void> {
+    async setState(state: { file?: string; writing?: boolean; splitRatio?: number; editorVisible?: boolean; readerVisible?: boolean; outline?: boolean; autoFit?: boolean; viewport?: SavedOrganicState['viewport']; writingState?: unknown; composerLayout?: SavedOrganicState['layout'] }, result: { history: boolean }): Promise<void> {
+        this.outlineVisible = state.outline === true;
         if (Number.isFinite(state.splitRatio)) this.splitRatio = Math.max(.25, Math.min(.8, state.splitRatio!));
         this.editorVisible = state.editorVisible !== false;
         if (typeof state.readerVisible === 'boolean') this.readerVisible = state.readerVisible;
@@ -114,7 +126,8 @@ export class OrganicMindMapView extends ItemView {
         }
         this.requestedWritingMode = undefined;
         if (state.composerLayout && ['organic-horizontal', 'organic-radial', 'compact-organic'].includes(state.composerLayout)) {
-            this.state.layout = state.composerLayout;
+            this.state.layout = state.composerLayout === 'compact-organic' ? 'organic-radial' : state.composerLayout;
+            if (state.composerLayout === 'compact-organic') this.state.density = 'compact';
             this.layoutKey = '';
             this.draw();
         }
@@ -122,11 +135,14 @@ export class OrganicMindMapView extends ItemView {
         if (typeof state.readerVisible === 'boolean') this.readerVisible = state.readerVisible;
         this.applySplit();
         const viewport = state.viewport;
-        if (viewport && Number.isFinite(viewport.zoom) && viewport.zoom >= .05 && viewport.zoom <= 4 &&
+        if (viewport && Number.isFinite(viewport.zoom) && viewport.zoom >= .001 && viewport.zoom <= 4 &&
             Number.isFinite(viewport.center?.x) && Number.isFinite(viewport.center?.y)) {
+            this.fitPolicy.pause();
             this.scale = viewport.zoom;
             this.viewport.center(viewport.center, this.svg.clientWidth || 800, this.svg.clientHeight || 600); this.transform();
         }
+        if (state.autoFit === true) { this.fitPolicy.resume(); this.queueAutoFit(); }
+        else if (state.autoFit === false) this.fitPolicy.pause();
         if (state.composerLayout) this.remember();
     }
     sourceRenamed(oldPath: string, path: string): void {
@@ -163,7 +179,7 @@ export class OrganicMindMapView extends ItemView {
         const snapshot: SavedOrganicState = { fingerprint: this.fingerprint, identities: this.identities, collapsed: [...this.collapsed],
             viewport: this.interaction.focusPaused && this.searchViewport ? this.searchViewport : this.viewport.snapshot(size.width, size.height),
             focusNode: this.state.focusNode, reading: { ...this.state.reading },
-            readerVisible: this.readerVisible, splitRatio: this.splitRatio, selectedNode: this.state.selectedNode, layout: this.state.layout, branchStyles: this.state.branchStyles,
+            readerVisible: this.readerVisible, splitRatio: this.splitRatio, selectedNode: this.state.selectedNode, density: this.state.density, layout: this.state.layout, branchStyles: this.state.branchStyles,
             writing: this.writing ? { enabled: this.isWriting, splitRatio: this.splitRatio, editorVisible: this.editorVisible,
                 snapshot: captureWritingView(this.writing.document, this.state, this.viewport.snapshot(size.width, size.height)) } :
                 this.docxWriting ? { enabled: this.isWriting, splitRatio: this.splitRatio, editorVisible: this.editorVisible } : undefined };
@@ -184,32 +200,52 @@ export class OrganicMindMapView extends ItemView {
             500, () => new Notice(t('自动刷新失败，请手动刷新导图。')),
             () => this.contentEl.ownerDocument?.defaultView ?? window);
         this.registerEvent(this.app.vault.on('modify', file => {
-            if (file.path === this.sourcePath) this.autoRefresh?.changed();
+            if (file.path === this.sourcePath) {
+                if (!this.isWriting && this.status) {
+                    this.status.empty(); this.status.createSpan({ text: t('来源已更新') });
+                    this.status.createEl('button', { text: t('重新加载') }).onclick = () => { void this.refresh(); };
+                }
+                this.autoRefresh?.changed();
+            }
         }));
+        this.outline = undefined; this.readability = undefined;
         this.contentEl.empty(); this.contentEl.addClass('cmm-organic-view');
         // Touch devices have no hover, so toolbar controls get larger targets.
         if (Platform.isMobile) this.contentEl.addClass('is-touch');
         this.contentEl.dataset.cmmAppearance = this.appearance();
         this.applyAppearance?.(this.contentEl);
         this.toolbar = new OrganicToolbar(this.contentEl, {
-            search: query => { if (!this.model) return; this.interaction.search.update(this.model, query); this.searchJump(); },
+            search: (query, scope) => { if (!this.model) return; this.interaction.search.scope = scope ?? 'title'; this.interaction.search.update(this.model, query); this.searchJump(); },
+            outline: () => { this.outlineVisible = !this.outlineVisible; this.draw(); this.app.workspace.requestSaveLayout(); },
+            autoFit: () => this.fitPolicy.enabled,
+            toggleAutoFit: () => { if (this.fitPolicy.enabled) { this.fitPolicy.pause(); this.transform(); } else this.resumeAutoFit(); this.app.workspace.requestSaveLayout(); },
             next: delta => { this.interaction.search.move(delta); this.searchJump(); },
+            selectResult: id => { this.interaction.search.index = this.interaction.search.results.indexOf(id); this.searchJump(); void this.selectHeading(id); },
             clearSearch: () => this.clearSearch(),
             focus: () => this.focusBranch(this.state.focusNode ? null : this.state.selectedNode ?? this.model?.rootId ?? null),
-            reading: () => this.readBranch(this.state.reading.rootNode ? null : this.state.selectedNode ?? this.model?.rootId ?? null),
             refresh: () => { void this.refresh(); },
-            fit: () => { this.fit(); this.remember(); }, zoom: factor => this.zoom(factor),
-            layout: style => { this.state.layout = style; this.draw(); this.fit(); this.remember(); },
+            fit: () => this.resumeAutoFit(), zoom: factor => this.zoom(factor),
+            density: () => this.state.density, setDensity: value => { this.state.density = value; this.draw(); this.resumeAutoFit(); },
+            layout: style => { this.state.layout = style; this.draw(); this.resumeAutoFit(); },
             appearance: this.showAppearance ? () => this.showAppearance?.(this.contentEl) : undefined,
-            export: (format, themed) => { void this.exportMap(format, themed); },
+            export: () => openOrganicExport(this.app, el => this.applyAppearance?.(el), scope => {
+                if (!this.model) return undefined;
+                if (scope === 'visible') return this.result;
+                const ids = scope === 'branch' ? this.interaction.subtree(this.state.selectedNode ?? this.model.rootId) : undefined;
+                const rootId = scope === 'branch' ? this.state.selectedNode ?? this.model.rootId : this.model.rootId;
+                const nodes = this.model.nodes.filter(node => !ids || ids.has(node.id)).map(node => ({ ...node, parentId: node.id === rootId ? undefined : node.parentId }));
+                const model = { ...this.model, rootId, nodes };
+                return this.engine.layout(model, { collapsed: new Set(), measureText: this.measure, style: this.state.layout, density: this.state.density, branchStyles: this.state.branchStyles });
+            }, (format, themed, result) => this.exportMap(format, themed, result)),
         });
         this.status = this.toolbar.status;
         const writingActions = this.contentEl.createDiv({ cls: 'cmm-writing-toolbar' });
+        this.status.before(writingActions);
         this.viewModeButton = writingActions.createEl('button', { text: t('查看'), attr: { 'aria-pressed': 'true' } });
         this.viewModeButton.onclick = () => { if (this.isWriting) void this.toggleWriting(); };
         this.modeButton = writingActions.createEl('button', { text: t('编辑'), attr: { 'aria-pressed': 'false' } });
         this.modeButton.onclick = () => { if (!this.isWriting) void this.toggleWriting(); };
-        this.readerButton = writingActions.createEl('button', { text: t('显示阅读器') });
+        this.readerButton = writingActions.createEl('button', { text: t('显示阅读器'), cls: 'cmm-reader-toggle' });
         this.readerButton.onclick = () => {
             this.readerVisible = !this.readerVisible; this.applySplit(); this.remember();
         };
@@ -241,7 +277,7 @@ export class OrganicMindMapView extends ItemView {
         this.svg.setCssStyles({ fontFamily: family });
         this.resizeObserver = new ResizeObserver(() => {
             // Resizing is not a viewport command: preserve the live transform.
-            this.transform(); this.remember(false);
+            this.transform(); this.queueAutoFit(); this.remember(false);
         });
         this.resizeObserver.observe(this.svg);
         // Pointer tracking distinguishes mouse pan, touch/pen pan and two-finger pinch. The
@@ -281,6 +317,7 @@ export class OrganicMindMapView extends ItemView {
             const current = { x: event.clientX, y: event.clientY };
             active.set(event.pointerId, current);
             if (active.size >= 2) {
+                this.fitPolicy.pause();
                 if (!pinch) return;
                 const points = twoPointers();
                 if (!points) return;
@@ -299,6 +336,7 @@ export class OrganicMindMapView extends ItemView {
             if (pinch) return;
             const dx = current.x - previous.x, dy = current.y - previous.y;
             if (!dx && !dy) return;
+            this.fitPolicy.pause();
             this.viewport.pan(dx, dy);
             this.transform(); this.remember();
         });
@@ -337,8 +375,9 @@ export class OrganicMindMapView extends ItemView {
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             if (event.key === '+' || event.key === '=') this.zoom(1.25);
             else if (event.key === '-') this.zoom(0.8);
-            else if (event.key === '0') { this.fit(); this.remember(); }
+            else if (event.key === '0') this.resumeAutoFit();
             else if (event.key.startsWith('Arrow')) {
+                this.fitPolicy.pause();
                 this.offset.x += event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0;
                 this.offset.y += event.key === 'ArrowUp' ? 40 : event.key === 'ArrowDown' ? -40 : 0;
                 this.transform(); this.remember();
@@ -382,6 +421,7 @@ export class OrganicMindMapView extends ItemView {
         else void writing.execute({ type: command, nodeId: writing.selected });
     }
     async toggleWriting(): Promise<void> {
+        this.fitPolicy.pause();
         if (this.switchingMode || !this.file || !this.documentHost) return;
         if (this.file.extension === 'pdf') { new Notice('PDF 为只读格式。'); return; }
         if (this.file.extension === 'docx') {
@@ -463,7 +503,7 @@ export class OrganicMindMapView extends ItemView {
     private ensureSplit(): void {
         if (this.writingLayout) return;
         const layout = this.contentEl.createDiv({ cls: 'cmm-writing-split' }); this.writingLayout = layout;
-        const map = layout.createDiv({ cls: 'cmm-writing-map' }); map.append(this.svg);
+        const map = layout.createDiv({ cls: 'cmm-writing-map' }); map.append(this.svg); if (this.readability) map.append(this.readability.element);
         const divider = layout.createDiv({ cls: 'cmm-writing-divider', attr: { role: 'separator', tabindex: '0', 'aria-label': '调整脑图与正文宽度', 'aria-orientation': 'vertical' } });
         this.editorPane = layout.createDiv({ cls: 'cmm-writing-editor' });
         divider.onpointerdown = event => { divider.setPointerCapture(event.pointerId); event.preventDefault(); };
@@ -479,6 +519,7 @@ export class OrganicMindMapView extends ItemView {
             this.applySplit(); this.remember();
         };
         this.readerPane = layout.createDiv({ cls: 'cmm-organic-reader markdown-rendered', attr: { 'aria-label': 'Section reader' } });
+        this.readerPane.onscroll = () => { if (this.readerNode && this.readerPane) this.readerScroll.set(this.readerNode, this.readerPane.scrollTop); };
     }
     private applySplit(): void {
         if (this.readerVisible || this.isWriting) this.ensureSplit();
@@ -502,6 +543,7 @@ export class OrganicMindMapView extends ItemView {
             const key = JSON.stringify([this.external.fingerprint, node.id]);
             if (key === this.readerKey) return;
             this.readerKey = key; this.readerPane.empty(); this.readerPane.scrollTop = 0;
+            this.readerHeader(node.id);
             this.readerPane.createEl('h2', { text: node.title });
             this.readerPane.createEl('p', { text: node.content || '此章节没有可提取的正文。' });
             if (node.children.length) {
@@ -512,6 +554,7 @@ export class OrganicMindMapView extends ItemView {
                     button.onclick = () => { void this.selectHeading(id); };
                 }
             }
+            this.readerPane.scrollTop = this.readerScroll.get(node.id) ?? 0;
             return;
         }
         if (!doc) return;
@@ -521,13 +564,14 @@ export class OrganicMindMapView extends ItemView {
         this.readerComponent?.unload();
         const component = this.readerComponent = new Component(); component.load();
         this.readerPane.empty(); this.readerPane.scrollTop = 0;
+        this.readerHeader(node.id);
         this.readerPane.createEl('h2', { text: node.title });
         const section = node.headingLevel ? [...doc.sections.values()].find(s => s.line === node.source.line) : undefined;
         const range = section?.body ?? doc.introduction;
         const body = this.readerPane.createDiv();
         // A replaced render owns a detached target; it cannot overwrite the new selection.
         void MarkdownRenderer.render(this.app, doc.text.slice(range.start, range.end), body, doc.sourcePath, component)
-            .then(() => { if (this.readerComponent !== component) component.unload(); })
+            .then(() => { if (this.readerComponent !== component) component.unload(); else if (this.readerPane) this.readerPane.scrollTop = this.readerScroll.get(node.id) ?? 0; })
             .catch(error => { if (this.readerComponent === component) body.textContent = '无法渲染此章节'; console.error(error); });
         if (node.children.length) {
             this.readerPane.createEl('h3', { text: '本节内容' });
@@ -538,6 +582,26 @@ export class OrganicMindMapView extends ItemView {
                 link.onclick = () => { void this.selectHeading(id); };
             }
         }
+    }
+    private readerHeader(id: string): void {
+        if (!this.readerPane || !this.model) return;
+        this.readerNode = id;
+        const lookup = new Map(this.model.nodes.map(node => [node.id, node]));
+        const path: string[] = []; let cursor: string | undefined = id;
+        while (cursor) { const node = lookup.get(cursor); if (!node) break; path.unshift(node.title); cursor = node.parentId; }
+        const header = this.readerPane.createDiv({ cls: 'cmm-reader-navigation' });
+        header.createDiv({ text: path.join(' › '), cls: 'cmm-reader-path' });
+        const controls = header.createDiv({ cls: 'cmm-reader-controls' });
+        const scope = this.state.reading.rootNode ? this.interaction.subtree(this.state.reading.rootNode) : undefined;
+        const order = this.model.nodes.filter(node => node.headingLevel > 0 && (!scope || scope.has(node.id)));
+        const index = order.findIndex(node => node.id === id);
+        const button = (title: string, action: () => void) => { const b = controls.createEl('button', { text: title }); b.onclick = action; return b; };
+        button(t('上一节'), () => { const target = order[index - 1]; if (target) void this.selectHeading(target.id); }).disabled = index <= 0;
+        controls.createSpan({ text: `${index < 0 ? 0 : index + 1} / ${order.length}` });
+        button(t('下一节'), () => { const target = order[index + 1]; if (target) void this.selectHeading(target.id); }).disabled = index >= order.length - 1;
+        button(t(this.state.reading.rootNode ? '退出阅读模式' : '按顺序阅读'), () => this.readBranch(this.state.reading.rootNode ? null : id));
+        button(t('打开原文'), () => { void this.navigate(id, true); });
+        button(t('关闭正文'), () => { this.readerVisible = false; this.applySplit(); this.remember(); });
     }
     private async selectHeading(id: string): Promise<void> {
         if (this.writing) { await this.writing.select(id); return; }
@@ -608,11 +672,11 @@ export class OrganicMindMapView extends ItemView {
         // A re-root is not a local reflow: anchoring one node would translate everything else by
         // the map's own reach, so re-frame once instead.
         this.draw(rootChanged ? undefined : structureChanged && previousTopology !== topology(this.model) ? (this.model.nodes.some(n => n.id === anchor) ? anchor : selected) : undefined, structureChanged);
-        if (rootChanged) this.fit();
+        if (rootChanged && this.fitPolicy.enabled && !this.isWriting) this.fit();
         this.status.textContent = `${t('{count} 个章节', { count: doc.order.length })} · ${t('Enter 同级 / Tab 子章节 / F2 重命名')}${doc.diagnostics.length ? ' · ' + t('当前文档需修复：{message}', { message: doc.diagnostics[0]?.message ?? '' }) : ''}`;
     }
-    private async exportMap(format: 'svg' | 'png', themed = false): Promise<void> {
-        const file = this.file, result = this.result;
+    private async exportMap(format: 'svg' | 'png', themed = false, result = this.result): Promise<void> {
+        const file = this.file;
         if (!file || !result || this.exporting) return;
         this.exporting = true;
         // Rasterising at 2x on a large map can take seconds; say so and disable the click rather
@@ -676,12 +740,16 @@ export class OrganicMindMapView extends ItemView {
         this.searchViewport = undefined; this.remember(); this.svg.focus();
     }
     private focusBranch(id: string | null): void {
-        this.interaction.focus(id); this.draw(); this.fit(); this.remember(); this.svg.focus();
+        this.fitPolicy.pause();
+        this.interaction.focus(id); this.draw(); this.fit(!!id); this.remember(); this.svg.focus();
     }
     private readBranch(id: string | null): void {
-        this.interaction.read(id); this.draw(); if (id) this.centerNode(id); this.remember(); this.svg.focus();
+        this.interaction.read(id); this.readerKey = '';
+        if (id) { this.state.selectedNode = id; this.readerVisible = true; this.applySplit(); }
+        this.draw(); if (id) this.centerNode(id); this.remember(); this.svg.focus();
     }
     private centerNode(id: string): void {
+        this.fitPolicy.pause();
         const node = this.result?.nodes.find(n => n.id === id); if (!node) return;
         this.viewport.follow({ x: node.x + node.width / 2, y: node.y + node.height / 2 }, this.svg.clientWidth || 800, this.svg.clientHeight || 600,
             this.contentEl.ownerDocument?.defaultView, this.settings().animation ? this.settings().animationDuration : 0,
@@ -702,6 +770,7 @@ export class OrganicMindMapView extends ItemView {
     }
 
     async loadSource(file: TFile, reset = true): Promise<void> {
+        if (reset) this.fitPolicy.resume();
         if (this.writing && file.path === this.writing.document.sourcePath) { await this.writing.externalChange(); return; }
         if (this.docxWriting && file.path === this.sourcePath && this.docxWriting.active) return;
         if (this.docxWriting) {
@@ -726,9 +795,9 @@ export class OrganicMindMapView extends ItemView {
                 this.fingerprint = document.fingerprint; this.identities = [];
                 this.layoutEpoch++; this.readerKey = '';
                 if (reset) {
-                    this.state.reset(document.model, this.settings().defaultLayout);
+                    this.state.reset(document.model, document.model.nodes.length > 30 ? 'organic-horizontal' : this.settings().defaultLayout, this.settings().defaultDensity);
                     if (saved && saved.fingerprint === document.fingerprint) this.state.restore(saved, document.model);
-                } else if (changed) this.state.reset(document.model, this.state.layout);
+                } else if (changed) this.state.reset(document.model, this.state.layout, this.state.density);
                 this.interaction.update(document.model); this.draw(); this.updateReader();
                 if (reset) this.fit();
                 this.status.textContent = `${file.basename} · ${t('{count} 个节点', { count: document.model.nodes.length })}${file.extension === 'pdf' ? ' · ' + t('只读') : ''}`;
@@ -752,7 +821,7 @@ export class OrganicMindMapView extends ItemView {
             this.readerDocument = new DocumentStructureParser().parse(markdown, { sourcePath: file.path });
             const restore = saved?.identities ? saved : undefined;
             if (reset) {
-                this.state.reset(model, this.settings().defaultLayout);
+                this.state.reset(model, model.nodes.length > 30 ? 'organic-horizontal' : this.settings().defaultLayout, this.settings().defaultDensity);
                 if (restore) this.state.restore(restore, model);
                 if (saved) { this.readerVisible = saved.readerVisible === true; this.splitRatio = saved.splitRatio ?? saved.writing?.splitRatio ?? .6; }
                 this.applySplit();
@@ -766,9 +835,10 @@ export class OrganicMindMapView extends ItemView {
                 else if (this.state.reading.currentNode && !ids.has(this.state.reading.currentNode)) this.state.reading.currentNode = this.state.reading.rootNode;
             }
             this.interaction.update(model);
-            if (layoutChanged) this.draw(reset ? undefined : this.state.selectedNode ?? undefined);
+            if (layoutChanged || this.interaction.search.query || this.outlineVisible) this.draw(reset ? undefined : this.state.selectedNode ?? undefined);
             this.updateReader();
             if (restore) {
+                this.fitPolicy.pause();
                 this.scale = restore.viewport.zoom;
                 this.viewport.center(restore.viewport.center, this.svg.clientWidth || 800, this.svg.clientHeight || 600);
                 this.transform();
@@ -802,10 +872,10 @@ export class OrganicMindMapView extends ItemView {
         const projection = this.interaction.projection();
         if (!projection) return;
         const old = this.result?.nodes.find(node => node.id === anchorId);
-        const key = JSON.stringify([this.layoutEpoch, this.state.layout, this.state.focusNode, this.interaction.focusPaused, [...projection.collapsed]]);
+        const key = JSON.stringify([this.layoutEpoch, this.state.layout, this.state.density, this.state.focusNode, this.interaction.focusPaused, [...projection.collapsed]]);
         const result = this.result && this.layoutKey === key ? this.result : this.engine.layout(projection.model, {
             collapsed: projection.collapsed, measureText: this.measure,
-            style: this.state.layout, referenceModel: this.model, branchStyles: this.state.branchStyles }, this.result);
+            style: this.state.layout, density: this.state.density, referenceModel: this.model, branchStyles: this.state.branchStyles }, this.result);
         this.layoutKey = key;
         this.state.branchStyles = result.branchStyles ?? {};
         const next = result.nodes.find(node => node.id === anchorId);
@@ -846,9 +916,25 @@ export class OrganicMindMapView extends ItemView {
             // The root is a sheet header, so it names the document it belongs to.
             eyebrow: this.file?.basename.toUpperCase(),
         });
-        this.toolbar?.update(this.interaction.search.index, this.interaction.search.results.length, !!this.state.focusNode, !!this.state.reading.rootNode, this.state.layout);
+        this.outline ??= new OrderedOutline(this.svg.parentElement!);
+        this.svg.after(this.outline.element);
+        this.outline.element.hidden = !this.outlineVisible;
+        this.svg.classList.toggle('cmm-map-hidden', this.outlineVisible);
+        if (this.outlineVisible) this.outline.render(projection.model, projection.collapsed, this.state.selectedNode,
+            id => { if (!this.isWriting) { this.readerVisible = true; this.applySplit(); } void this.selectHeading(id); },
+            id => { this.interaction.toggle(id); this.draw(); this.remember(); }, new Set(this.interaction.search.results));
+        this.toolbar?.update(this.interaction.search.index, this.interaction.search.results.length, !!this.state.focusNode, this.state.layout);
+        const lookup = new Map(this.model.nodes.map(node => [node.id, node]));
+        const needle = this.interaction.search.query.trim().toLocaleLowerCase();
+        this.toolbar?.showResults(this.interaction.search.results.map(id => {
+            const node = lookup.get(id)!; const path = [node.title]; let parent = node.parentId;
+            while (parent) { const ancestor = lookup.get(parent); if (!ancestor) break; path.unshift(ancestor.title); parent = ancestor.parentId; }
+            const match = node.content.toLocaleLowerCase().indexOf(needle), start = Math.max(0, match - 32);
+            return { id, path: path.join(' › '), snippet: node.content.slice(start, start + 140).replace(/\s+/g, ' ') };
+        }));
         this.transform();
         this.updateReader();
+        this.queueAutoFit();
     }
 
     private async navigate(id: string, sourceOnly = false): Promise<void> {
@@ -882,6 +968,14 @@ export class OrganicMindMapView extends ItemView {
         } catch { new Notice(t('无法读取原笔记，请确认文件仍然存在。')); }
     }
     private transform(): void {
+        this.readability ??= new ReadabilityHint(this.svg.parentElement!, () => {
+            if (!this.result) return;
+            this.fitPolicy.pause();
+            readNode(this.result, this.viewport, this.state.selectedNode, this.svg.clientWidth, this.svg.clientHeight);
+            this.transform(); this.remember();
+        }, () => { this.outlineVisible = true; this.draw(); this.app.workspace.requestSaveLayout(); });
+        this.readability.update(this.result, this.scale, this.outlineVisible || this.isWriting || !this.fitPolicy.enabled);
+
         const win = this.contentEl.ownerDocument?.defaultView;
         if (this.transformFrame !== undefined) win?.cancelAnimationFrame(this.transformFrame);
         this.transformFrame = undefined;
@@ -894,13 +988,38 @@ export class OrganicMindMapView extends ItemView {
         if (this.transformFrame === undefined) this.transformFrame = win.requestAnimationFrame(() => { this.transformFrame = undefined; this.transform(); });
     }
     private zoom(factor: number, x = this.svg.clientWidth / 2, y = this.svg.clientHeight / 2): void {
+        this.fitPolicy.pause();
         this.viewport.zoom(factor, x, y); this.scheduleTransform(); this.remember();
     }
-    private fit(): void {
+    private resumeAutoFit(): void {
+        this.fitPolicy.resume(); this.fit(); this.queueAutoFit(); this.remember();
+    }
+    private queueAutoFit(): void {
+        const win = this.contentEl.ownerDocument?.defaultView;
+        if (!win || this.autoFitFrame !== undefined) return;
+        this.autoFitFrame = win.requestAnimationFrame(() => {
+            this.autoFitFrame = undefined;
+            if (this.closed || !this.result || this.outlineVisible) return;
+            const target = this.contentEl.ownerDocument.activeElement;
+            const blocked = this.isWriting || !!target?.closest('input, textarea, [contenteditable="true"]');
+            if (this.fitPolicy.changed(this.svg.clientWidth, this.svg.clientHeight, this.layoutKey, blocked)) { this.fit(); this.remember(false); }
+        });
+    }
+    private fit(readable = false): void {
         if (!this.result) return;
         const { bounds } = this.result;
         const width = this.svg.clientWidth || 800, height = this.svg.clientHeight || 600;
         this.viewport.fit(bounds, width, height);
+        // Only initial reading/focus may enforce readable text. Explicit Fit must contain
+        // the whole visible map, independently of selection and reader visibility.
+        if (readable) {
+            const minimum = 12 / Math.min(...this.result.nodes.map(node => node.fontSize));
+            if (this.scale < minimum) {
+                this.scale = minimum;
+                const node = this.result.nodes.find(item => item.id === this.state.selectedNode) ?? this.result.nodes[0]!;
+                this.viewport.center({ x: node.x + node.width / 2, y: node.y + node.height / 2 }, width, height);
+            }
+        }
         this.transform();
     }
     async onClose(): Promise<void> {
@@ -910,6 +1029,7 @@ export class OrganicMindMapView extends ItemView {
         this.closed = true; this.revision++; this.autoRefresh?.close(); this.viewport.cancel(); this.renderer.close?.();
         if (this.transformFrame !== undefined) this.contentEl.ownerDocument?.defaultView?.cancelAnimationFrame(this.transformFrame);
         this.resizeObserver?.disconnect(); this.contentEl.empty();
+        if (this.autoFitFrame !== undefined) this.contentEl.ownerDocument?.defaultView?.cancelAnimationFrame(this.autoFitFrame);
         await this.store?.flush();
     }
 }

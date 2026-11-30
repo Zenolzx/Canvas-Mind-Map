@@ -29,12 +29,6 @@ export function layoutNative(nodes: NativeLayoutNode[], options: NativeLayoutOpt
     const center = (n: Box): Point => ({ x: n.x + n.width / 2, y: n.y + n.height / 2 });
     const visibleKids = (id: string) => (children.get(id) ?? []).filter(n => n.visible);
     const vertical = ['vertical', 'up', 'down'].includes(options.layout);
-    const weights = new Map<string, number>();
-    const fullWeight = (n: NativeLayoutNode): number => {
-        if (!weights.has(n.id)) weights.set(n.id, Math.max((vertical ? n.width : n.height) + 40,
-            (children.get(n.id) ?? []).reduce((s, child) => s + fullWeight(child), 0)));
-        return weights.get(n.id)!;
-    };
     const branches = children.get(root.id) ?? [];
     const branchOf = new Map<string, string>();
     const mark = (n: NativeLayoutNode, id: string) => {
@@ -44,17 +38,12 @@ export function layoutNative(nodes: NativeLayoutNode[], options: NativeLayoutOpt
     for (const b of branches) mark(b, b.id);
     const dual = ['horizontal', 'vertical'].includes(options.layout);
     const directions = new Map<string, number>();
-    const totals = [0, 0];
-    for (const b of [...branches].sort((a, b) => fullWeight(b) - fullWeight(a))) {
+    for (const [index, b] of branches.entries()) {
         let side = ['left', 'up'].includes(options.layout) ? -1 : 1;
         if (dual) {
-            side = b.placed ? ((vertical ? center(b).y - center(root).y : center(b).x - center(root).x) >= 0 ? 1 : -1)
-                : (totals[0] ?? 0) <= (totals[1] ?? 0) ? 1 : -1;
-            const bucket = side === 1 ? 0 : 1;
-            totals[bucket] = (totals[bucket] ?? 0) + fullWeight(b);
+            side = index < Math.ceil(branches.length / 2) ? 1 : -1;
         }
-        directions.set(b.id, options.layout === 'radial' ? (b.placed
-            ? Math.atan2(center(b).y - center(root).y, center(b).x - center(root).x) : b.angle)
+        directions.set(b.id, options.layout === 'radial' ? b.angle
             : vertical ? side * Math.PI / 2 : side === 1 ? 0 : Math.PI);
     }
     const affected = new Set([...options.candidates].map(id => branchOf.get(id)).filter((id): id is string => !!id));

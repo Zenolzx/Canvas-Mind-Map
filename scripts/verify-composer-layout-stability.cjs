@@ -1,16 +1,4 @@
-/**
- * Layout stability under a one-node edit.
- *
- * Composer re-lays out on every render. The engine assigns each top-level branch a side (and a
- * palette colour) from complete-subtree weights, so with no memory of the previous assignment a
- * single new child reorders those weights and mirrors whole branches across the root. The view
- * then pins one anchor and translates the scene to compensate, which is what threw the map off
- * screen on every Enter.
- *
- * Pass one: the projection carries the full tree for weighting, and `branchStyles` is carried
- * between layouts. Pass two is the control — the same edit without that memory — which is why the
- * wiring is asserted directly at the end of this file.
- */
+/** Verify source-order layout remains stable through edits, with and without saved colours. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const esbuild = require('esbuild');
@@ -75,7 +63,7 @@ for (const [id, old] of previous) {
 // A new sibling legitimately pushes its neighbours a little; a hemisphere flip moves hundreds.
 assert.ok(worstStable < 40, `carried assignment still moved a node ${worstStable.toFixed(1)} units`);
 
-// The control must actually be bad, otherwise this file proves nothing.
+// Source order must also remain stable with no saved assignment.
 const controlNodes = centre(control.nodes);
 let worstControl = 0;
 for (const [id, old] of previous) {
@@ -84,8 +72,8 @@ for (const [id, old] of previous) {
     const oldNode = first.nodes.find(node => node.id === id), nowNode = control.nodes.find(node => node.id === id);
     worstControl = Math.max(worstControl, Math.hypot(now.x - old.x, nowNode.y - oldNode.y));
 }
-assert.ok(worstControl > 100,
-    `the stateless layout was expected to displace branches by >100 units, measured ${worstControl.toFixed(1)}`);
+assert.ok(worstControl < 40,
+    `source-order layout must also remain stable without saved assignments, measured ${worstControl.toFixed(1)}`);
 
 // Sides and colours are the identity that has to survive, so assert them explicitly.
 for (const id of Object.keys(first.branchStyles ?? {})) {
