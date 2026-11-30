@@ -13,6 +13,8 @@ This release makes document navigation predictable and improves reading in large
 - **Export preview and scope.** Preview SVG/PNG output, choose the entire structure, selected branch or visible structure, and optionally include themed paper. Whole-structure and branch exports include folded descendants.
 - **Quieter startup and clearer recovery.** Canvas integration retries transient startup failures and deduplicates persistent notices. Draft status distinguishes plugin drafts from generated Markdown notes, and source changes offer a reload action.
 
+- **Parser security updates.** Update markdown-it to 15.0.3 and fflate to 0.8.3, including upstream fixes for pathological Markdown parsing and malformed ZIP64 archives.
+
 ## Updating
 
 Obsidian **1.7.7 or later** is required. Update using **Settings → Community plugins → Check for updates**. For manual installation, download `main.js`, `manifest.json` and `styles.css` from this release into `.obsidian/plugins/canvas-mind-map/`, then reload Obsidian. Keep your existing `data.json`.
@@ -37,6 +39,8 @@ Existing Native Canvas maps may need **Rearrange entire map** to adopt the updat
 - **顺序阅读与搜索。** 正文面板增加章节路径、上一节／下一节和按顺序阅读；标题／全文搜索显示章节路径与摘要。
 - **导出预览与范围。** 预览 SVG／PNG，可选整份结构、当前分支或当前可见结构，以及主题纸面；整份与分支导出包含折叠的后代节点。
 - **启动与恢复反馈。** Canvas 接入对短暂启动异常重试，持续异常提示去重；草稿状态明确区分插件草稿与生成的 Markdown 笔记，来源变化提供重新加载入口。
+
+- **解析依赖安全更新。** 升级 markdown-it 至 15.0.3、fflate 至 0.8.3，包含上游对异常 Markdown 解析和损坏 ZIP64 文件卡死问题的修复。
 
 ## 安装与更新
 

@@ -43,8 +43,8 @@
     "@codemirror/state": "6.5.0",
     "@codemirror/view": "6.38.6",
     "@xmldom/xmldom": "0.9.12",
-    "fflate": "0.8.2",
-    "markdown-it": "15.0.2",
+    "fflate": "0.8.3",
+    "markdown-it": "15.0.3",
     "monkey-around": "3.0.0"
   }
 }
