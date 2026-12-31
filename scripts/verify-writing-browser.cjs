@@ -152,13 +152,19 @@ async function run(){
  await w.inline('rename',id('Train'));assert(viewport()===stable,'F2/rename entry preserves viewport');
  titleInput().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
  await view.toggleWriting();view.readerVisible=true;view.applySplit();await tick();
- assert(viewport()===stable,'Edit to Reader preserves viewport');
- for(const section of w.document.order.slice(0,4)){await view.navigate(section);await tick();assert(viewport()===stable,'Reader navigation preserves viewport');}
- for(const visible of [false,true,false,true]){view.readerVisible=visible;view.applySplit();await tick();assert(viewport()===stable,'Reader resize preserves viewport');}
+ const visibleSelection=()=>{
+  const node=view.result.nodes.find(n=>n.id===view.state.selectedNode);if(!node)throw Error('missing selection');
+  const x=node.x*view.scale+view.offset.x,y=node.y*view.scale+view.offset.y;
+  assert(x>=-1&&y>=-1&&x+node.width*view.scale<=view.svg.clientWidth+1&&y+node.height*view.scale<=view.svg.clientHeight+1,'selected heading stays in pane');
+  assert(Math.abs(view.scale-JSON.parse(stable).scale)<.001,'manual zoom preserved');
+ };
+ visibleSelection();
+ for(const section of w.document.order.slice(0,4)){await view.navigate(section);await tick();visibleSelection();}
+ for(const visible of [false,true,false,true]){view.readerVisible=visible;view.applySplit();await tick();if(visible)visibleSelection();}
  const sourceBefore=source;
- const link=view.readerPane.querySelector('.cmm-reader-child');if(link){link.click();await tick();assert(viewport()===stable,'child navigation preserves viewport');}
+ const link=view.readerPane.querySelector('.cmm-reader-child');if(link){link.click();await tick();visibleSelection();}
  assert(source===sourceBefore,'Reader never writes source');
- await view.toggleWriting();await tick();assert(viewport()===stable,'Reader to Edit preserves viewport');
+ const beforeEdit=viewport();await view.toggleWriting();await tick();assert(viewport()===beforeEdit,'same-size Reader to Edit preserves viewport');
  assert(view.editorPane.querySelector('.cm-editor'),'Edit retains source editor');
  const session=view.getState();
  const peer=new OrganicMindMapView({app},undefined,()=>({animation:false,autoRefresh:true}),host);
@@ -166,7 +172,7 @@ async function run(){
  assert(JSON.stringify(peer.viewport.snapshot(peer.svg.clientWidth,peer.svg.clientHeight))===JSON.stringify(session.viewport),'session restores viewport against final split dimensions');
  peer.viewport.pan(-70,40);peer.readerVisible=true;await peer.toggleWriting();peer.applySplit();
  await peer.navigate(peer.writing.document.order.at(-1));await tick();
- assert(viewport()===stable,'second tab cannot change first viewport');
+ assert(viewport()===beforeEdit,'second tab cannot change first viewport');
  assert(view.isWriting,'second tab mode is independent');
  await peer.onClose();peer.contentEl.remove();
  const supportedSource=source;
@@ -180,6 +186,9 @@ async function run(){
  assert(!view.writing.editor.view.state.readOnly,'repair unlocks editing');
  log('PASS unsupported inline comment/math opens read-only with source location and repair unlocks');
  log('PASS viewport pan/zoom, selection, Reader children, mode/split resize, rename and read-only Reader');
+ // Dismiss the relocation prompt after replacing the whole note, before the drag fixture.
+ if(view.toolbar.searching)view.toolbar.closeSearch();
+ await tick();
  window.writingTest={view,app,getSource:()=>source,getWrites:()=>writes};
  log('ALL WRITING BROWSER CHECKS PASSED');window.testDone=true;
 }

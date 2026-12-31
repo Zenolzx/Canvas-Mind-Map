@@ -1,3 +1,4 @@
+import { PaneViewport, bindDivider } from '../organic/PaneViewport';
 import { ReadabilityHint, readNode } from '../organic/ReadabilityHint';
 import { AppearancePicker } from '../appearance/AppearancePicker';
 import { ct, t } from '../i18n';
@@ -9,12 +10,10 @@ import { DEFAULT_SURFACE, OrganicMindMapRenderer, svgElement } from '../organic/
 import { OrganicViewportController } from '../organic/OrganicViewportController';
 import { ORGANIC_VIEW, OrganicMindMapView } from '../organic/OrganicMindMapView';
 import { sourceFingerprint } from '../organic/OrganicViewState';
-import { clone, ComposerDraft, ComposerExportOptions, ComposerHistory, ComposerNode, createParent, entries, exportMarkdown, newDraft, newNode, normalizeDraft, notePath, selectedRoots, siblingsOf } from './ComposerModel';
+import { clone, legacyNotes, extractLegacyNotes, ComposerDraft, ComposerExportOptions, ComposerHistory, ComposerNode, createParent, entries, exportMarkdown, newDraft, newNode, normalizeDraft, notePath, selectedRoots, siblingsOf } from './ComposerModel';
 import { ComposerStore } from './ComposerStore';
 import { COMPOSER_TEMPLATES, composerProjection, deleteSelection, draftStatistics, duplicateDraft, fromTemplate, organizeSelection, outlineMarkdown, SearchScope, searchDraft } from './ComposerTools';
 import { DropHit, DropTarget, hitDrop, plainPreview, transferNodes } from './ComposerInteraction';
-import { emptySketch, FreeNote } from './ComposerModel';
-import { paintSketch, paintSketchNoteMove, paintSketchPreview, settleSketchPositions, sketchBranchColor, sketchId, sketchLayout, SKETCH_NOTE_SIZE } from './ComposerSketch';
 import { RADIUS } from '../design/geometry';
 import type { AppearancePreset, BranchColourMode } from '../settings';
 
@@ -46,7 +45,7 @@ export class ComposerView extends ItemView {
     private editingActive = false;
     private bodyPreview!: HTMLButtonElement; private ideaInput!: HTMLTextAreaElement;
     private expandedIdeas = new Set<string>(); private ideaQuery = '';
-    private layoutRect?: DOMRect; private resizing = false;
+    private pane = new PaneViewport(); private resizing = false;
     private metricContext?: CanvasRenderingContext2D; private metricDocument?: Document; private measureFamily = 'sans-serif';
     private surfaceCleanups: (() => void)[] = []; private registeredCleanup = false;
     private autoPanel = false; private creating = false; private closed = false;
@@ -57,12 +56,8 @@ export class ComposerView extends ItemView {
     private query = ''; private searchScope: SearchScope = 'titles'; private searchIndex = 0;
     private documentButton!: HTMLButtonElement; private ideasButton!: HTMLButtonElement; private contextBar!: HTMLElement; private emptyHint!: HTMLElement; private pinButton!: HTMLButtonElement; private interacted = false;
     private selectionAnchor?: string;
-    private writingButton!: HTMLButtonElement; private sketchModeButton!: HTMLButtonElement; private zoomLabel!: HTMLButtonElement;
-    private modeButton!: HTMLButtonElement; private arrangeButton!: HTMLButtonElement;
-    private sketchTool: 'select' | 'link' | 'arrow' | 'ellipse' | 'highlight' | 'text' = 'select';
-    private suppressSketchClick = false;
-    private selectedNote?: string; private selectedAnnotation?: string; private selectedLink?: string; private linkStart?: string;
-    private sketchTools!: HTMLElement;
+    private writingButton!: HTMLButtonElement; private zoomLabel!: HTMLButtonElement;
+    private modeButton!: HTMLButtonElement;
     private get selected(): string[] {
         const valid = new Set(entries(this.draft, true).map(e => e.node.id));
         const ids = (this.draft.selections ?? [this.draft.selection]).filter(id => valid.has(id));
@@ -83,6 +78,7 @@ export class ComposerView extends ItemView {
         this.endTitleEdit(); this.dragCleanup?.();
         const draft = state.draftId && this.store.data[state.draftId];
         if (state.draftId && !draft) { new Notice(ct('This draft could not be found. Open a saved draft from Restore Composer Draft.')); }
+        this.pane.reset(); this.autoPanel = false; this.drawerOpen = false;
         this.history = new ComposerHistory(draft ? clone(draft) : this.store.create(state.targetFolder));
         this.creationOptions = undefined;
         // A different draft has different node ids, so the carried assignment no longer describes
@@ -102,7 +98,7 @@ export class ComposerView extends ItemView {
         await super.setState(state, result);
     }
     async onOpen(): Promise<void> {
-        this.surfaceCleanups.splice(0).forEach(cleanup => cleanup()); this.layoutRect = undefined; this.resizing = true;
+        this.surfaceCleanups.splice(0).forEach(cleanup => cleanup()); this.pane.reset(); this.resizing = true;
         if (!this.registeredCleanup) { this.registeredCleanup = true; this.register(() => { this.surfaceCleanups.splice(0).forEach(cleanup => cleanup()); this.dragCleanup?.(); this.viewport.cancel(); this.renderer.close(); }); }
         this.outline = undefined; this.readability = undefined;
         this.contentEl.empty(); this.contentEl.addClass('cmm-organic-view', 'cmm-composer');
@@ -111,7 +107,7 @@ export class ComposerView extends ItemView {
         this.contentEl.dataset.cmmAppearance = this.appearance();
         this.applyAppearance?.(this.contentEl);
         this.scope = new Scope(this.app.scope);
-        this.scope.register([], 'F2', event => { if ((event.target as Element)?.closest?.('input, textarea, [contenteditable=true]')) return true; if (this.selectedNote) this.renameNote(); else this.rename(false); return false; });
+        this.scope.register([], 'F2', event => { if ((event.target as Element)?.closest?.('input, textarea, [contenteditable=true]')) return true; this.rename(false); return false; });
         this.scope.register(['Mod'], 'f', event => { if ((event.target as Element)?.closest?.('input, textarea')) return true; this.openSearch(); return false; });
         for (const [modifiers, key] of [[['Mod'], 'z'], [['Mod', 'Shift'], 'z'], [['Mod'], 'Enter']] as const)
             this.scope.register([...modifiers], key, event => { if ((event.target as Element)?.closest?.('input, textarea') && event.target !== this.body) return true; this.key(event); return false; });
@@ -121,13 +117,11 @@ export class ComposerView extends ItemView {
         this.documentButton = this.button(identity, ct('Untitled'), () => { this.select(this.draft.root.id); this.rename(false); });
         this.documentButton.classList.add('cmm-composer-document-name');
         const modes = toolbar.createDiv({ cls: 'cmm-workspace-modes', attr: { role: 'group', 'aria-label': ct('Workspace mode') } });
-        this.modeButton = this.button(modes, ct('Structured'), () => this.setWorkspaceMode('structured'));
+        this.modeButton = this.button(modes, ct('Structured'), () => this.closeBody());
         this.modeButton.classList.add('cmm-composer-mode');
         this.modeButton.setAttribute('aria-label', ct('Structured'));
-        this.writingButton = this.button(modes, ct('Writing'), () => { this.setWorkspaceMode('structured'); this.openBody(); });
-        this.sketchModeButton = this.button(modes, ct('Sketch'), () => this.setWorkspaceMode('sketch'));
+        this.writingButton = this.button(modes, ct('Writing'), () => { this.openBody(); });
         const actions = toolbar.createDiv({ cls: 'cmm-workspace-actions' });
-        this.arrangeButton = this.button(actions, ct('Arrange layout'), () => this.arrangeSketch()); this.arrangeButton.classList.add('cmm-composer-arrange');
         const searchButton = this.button(actions, '', () => this.openSearch()); this.iconButton(searchButton, 'search', ct('Search'));
         const viewButton = this.button(actions, '', event => this.viewMenu(event)); this.iconButton(viewButton, 'sliders-horizontal', ct('View'));
         const appearance = this.button(actions, '', () => this.openAppearancePicker()); this.iconButton(appearance, 'palette', ct('Workspace appearance'));
@@ -166,43 +160,29 @@ export class ComposerView extends ItemView {
         this.zoomLabel = this.button(zoom, '100%', () => this.zoom(1 / this.viewport.scale)); this.zoomLabel.setAttribute('aria-label', ct('Reset zoom'));
         const plus = this.button(zoom, '', () => this.zoom(1.25)); this.iconButton(plus, 'plus', ct('Zoom in'));
         const fit = this.button(zoom, '', () => this.fit()); this.iconButton(fit, 'scan', ct('Fit to view'));
-        this.sketchTools = this.stage.createDiv({ cls: 'cmm-composer-sketch-tools', attr: { role: 'toolbar', 'aria-label': ct('Sketch tools') } });
-        this.button(this.sketchTools, ct('Free note'), () => this.createFreeNote(this.canvasPoint(this.svg.getBoundingClientRect().left + this.svg.clientWidth / 2, this.svg.getBoundingClientRect().top + this.svg.clientHeight / 2)));
-        for (const [tool, label] of [['select', 'Select'], ['link', 'Connect'], ['arrow', 'Arrow'], ['ellipse', 'Circle'], ['highlight', 'Highlight'], ['text', 'Text note']] as const) {
-            const button = this.button(this.sketchTools, ct(label), () => { this.sketchTool = tool; this.linkStart = undefined; this.updateSketchControls(); });
-            button.dataset.tool = tool;
-        }
-        this.listen(this.sketchTools, 'keydown', event => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault(); event.stopPropagation(); this.sketchTool = 'select'; this.linkStart = undefined;
-            this.updateSketchControls(); this.stage.focus();
-        });
         const divider = this.split.createDiv({ cls: 'cmm-composer-divider', attr: { role: 'separator', tabindex: '0', 'aria-label': ct('Resize body panel'), 'aria-orientation': 'vertical' } });
-        divider.onpointerdown = event => {
-            event.preventDefault(); divider.setPointerCapture(event.pointerId);
-            const resize = (e: PointerEvent) => { const bounds = this.split.getBoundingClientRect(); this.draft.panelWidth = Math.max(.2, Math.min(.7, (bounds.right - e.clientX) / bounds.width)); this.applyPanel(); };
-            divider.onpointermove = resize; divider.onpointerup = () => { divider.onpointermove = null; this.remember(); };
-            divider.onpointercancel = () => { divider.onpointermove = null; };
-        };
-        divider.onkeydown = event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); this.draft.panelWidth = Math.max(.2, Math.min(.7, this.draft.panelWidth + (event.key === 'ArrowLeft' ? .05 : -.05))); this.applyPanel(); this.remember(); } };
+        bindDivider(divider, this.split, stacked => stacked ? this.draft.stackedRatio ?? .45 : 1 - this.draft.panelWidth,
+            (stacked, ratio) => {
+                if (stacked) this.draft.stackedRatio = ratio;
+                else this.draft.panelWidth = 1 - ratio;
+                this.applyPanel();
+            }, () => this.remember());
         this.panel = this.split.createDiv({ cls: 'cmm-composer-body' });
-        this.breadcrumb = this.panel.createDiv({ cls: 'cmm-composer-breadcrumb' });
         const inspectorActions = this.panel.createDiv({ cls: 'cmm-composer-inspector-actions' });
-        this.pinButton = this.button(inspectorActions, ct('Pin'), () => { this.draft.panel = this.draft.panel === 'show' ? 'auto' : 'show'; this.applyPanel(); this.remember(); });
         this.button(inspectorActions, ct('Back to map'), () => this.closeBody());
+        this.pinButton = this.button(inspectorActions, ct('Pin'), () => { this.draft.panel = this.draft.panel === 'show' ? 'auto' : 'show'; this.applyPanel(); this.remember(); });
+        this.breadcrumb = this.panel.createDiv({ cls: 'cmm-composer-breadcrumb' });
         this.ideasButton = this.button(this.stage, ct('Ideas'), () => { this.drawerOpen = !this.drawerOpen; this.renderDrawer(); }); this.ideasButton.classList.add('cmm-composer-ideas-entry');
         this.emptyHint = this.stage.createDiv({ cls: 'cmm-composer-empty-hint' });
-        this.emptyHint.createSpan({ cls: 'cmm-empty-eyebrow', text: ct('A little space for a big idea') });
-        this.emptyHint.createEl('strong', { text: ct('Start with a thought. Give it shape.') });
         const emptyActions = this.emptyHint.createDiv({ cls: 'cmm-empty-actions' });
-        this.button(emptyActions, ct('Add first section'), () => this.add(false)).addClass('mod-cta');
+        this.button(emptyActions, ct('Add first section'), () => { this.select(this.draft.root.id); this.add(true); }).addClass('mod-cta');
         this.button(emptyActions, ct('Use a template'), () => showTemplates(this.app, draft => {
             this.store.put(draft); void this.setState({ draftId: draft.draftId }, { history: false });
         }));
         if (Object.keys(this.store.data).length) this.button(emptyActions, ct('Continue a draft'), () => showDrafts(this.app, this.store, async id => {
             await this.setState({ draftId: id }, { history: false }); this.focusMap();
         }));
-        this.emptyHint.createSpan({ cls: 'cmm-empty-shortcuts', text: ct('Enter adds a section · Tab adds a child') });
+        this.emptyHint.createSpan({ cls: 'cmm-empty-shortcuts', text: ct('Double-click the title to rename it') });
         this.contextBar = this.stage.createDiv({ cls: 'cmm-composer-context', attr: { 'aria-label': ct('Node actions'), role: 'toolbar' } });
         const nodeMore = this.button(this.contextBar, '', event => this.nodeMenu(event)); setIcon(nodeMore, 'ellipsis'); nodeMore.setAttribute('aria-label', ct('Node menu'));
         this.bodyPreview = this.button(this.stage, ct('Add body…'), () => this.openBody());
@@ -210,56 +190,36 @@ export class ComposerView extends ItemView {
         this.body = this.panel.createEl('textarea', { attr: { 'aria-label': ct('Direct section body'), placeholder: ct('Write paragraphs, lists, quotes or code here. Create section headings in the mind map.') } });
         this.body.oninput = () => {
             const id = this.draft.selection, text = this.body.value;
-            if (this.selectedNote) this.change(draft => { const note = draft.sketch?.notes.find(n => n.id === this.selectedNote); if (note) note.body = text; }, `note-body:${this.selectedNote}`, false);
-            else this.change(draft => { this.node(id, draft).body = text; }, `body:${id}`, false);
+            this.change(draft => { this.node(id, draft).body = text; }, `body:${id}`, false);
         };
         this.status = identity.createDiv({ cls: 'cmm-composer-status', attr: { role: 'status' } });
         this.surfaceCleanups.push(this.store.subscribe(() => this.updateStatus()));
         this.listen(this.contentEl, 'keydown', event => this.key(event));
         // Composer owns structure shortcuts even when keyboard focus is on an SVG heading.
         this.listen(this.stage, 'keydown', event => { if ((event.target as Element).closest('svg') && !(event.target as Element).closest('[role=button], [role=checkbox]')) this.key(event); }, true);
-        this.listen(this.stage, 'dblclick', event => { const note = this.noteAt(event.target); if (note) { this.selectNote(note); this.renameNote(); return; }
-            const annotation = (event.target as Element).closest('[data-annotation-id]')?.getAttribute('data-annotation-id');
-            if (annotation) { const mark = this.draft.sketch?.annotations.find(a => a.id === annotation); if (mark?.kind === 'text') this.prompt(ct('Text note'), mark.text ?? '', value => this.change(draft => { const target = draft.sketch?.annotations.find(a => a.id === annotation); if (target) target.text = value; })); return; }
-            const id = this.idAt(event.target); if (id) { this.select(id); this.rename(false); } else if (this.draft.mode === 'sketch' && (event.target as Element).closest('svg')) this.createFreeNote(this.canvasPoint(event.clientX, event.clientY)); });
-        this.listen(this.stage, 'pointerdown', event => { if ((event.target as Element).closest('svg')) this.draft.mode === 'sketch' ? this.sketchPointer(event) : this.pointer(event); });
-        this.listen(this.stage, 'click', event => { if (this.suppressSketchClick && (event.target as Element).closest('svg')) { this.suppressSketchClick = false; event.preventDefault(); event.stopPropagation(); return; } if (this.draft.mode === 'sketch' && this.sketchTool === 'link' && (this.idAt(event.target) || this.noteAt(event.target))) { event.preventDefault(); event.stopPropagation(); } }, true);
-        this.listen(this.stage, 'dragover', event => { if (event.dataTransfer?.types.includes('application/x-cmm-idea')) event.preventDefault(); });
-        this.listen(this.stage, 'drop', event => {
-            const id = event.dataTransfer?.getData('application/x-cmm-idea');
-            if (!id || !entries(this.draft, true).some(entry => entry.unsorted && entry.node.id === id)) return;
-            event.preventDefault();
-            const target = this.idAt(event.target);
-            const point = this.canvasPoint(event.clientX, event.clientY);
-            this.change(draft => {
-                transferNodes(draft, [id], { target: target && target !== id ? target : draft.root.id, position: 'child' });
-                if (draft.mode === 'sketch') {
-                    draft.sketch ??= emptySketch(); draft.sketch.positions[id] = { x: point.x - 55, y: point.y - 25 };
-                }
-                draft.selection = id; draft.selections = [id];
-            }, '', true, false);
-            this.stage.focus();
+        this.listen(this.stage, 'dblclick', event => {
+            const target = event.target as Element;
+            const id = this.idAt(target);
+            if (id && target.closest('[role=link]') && !target.closest('textarea, input')) { this.select(id); this.rename(false); }
         });
-        this.listen(this.stage, 'contextmenu', event => { const id = this.noteAt(event.target); if (!id) return; event.preventDefault(); this.selectNote(id);
-            const menu = new Menu(); menu.addItem(item => item.setTitle(ct('Rename')).onClick(() => this.renameNote()));
-            menu.addItem(item => item.setTitle(ct('Convert to heading')).onClick(() => this.convertNote(id)));
-            menu.addItem(item => item.setTitle(ct('Delete')).onClick(() => { this.selectedNote = id; this.deleteSketchSelection(); })); menu.showAtMouseEvent(event); });
+        this.listen(this.stage, 'pointerdown', event => { if ((event.target as Element).closest('svg')) this.pointer(event); });
         this.listen(this.stage, 'wheel', event => {
-            this.fitPolicy.pause();
+            this.pane.manual(); this.fitPolicy.pause();
             event.preventDefault(); const bounds = this.svg.getBoundingClientRect();
             this.viewport.zoom(Math.exp(-event.deltaY * .001), event.clientX - bounds.left, event.clientY - bounds.top); this.transform(); this.rememberViewport();
         }, { passive: false });
         this.render();
-        this.layoutRect = this.svg.getBoundingClientRect();
+        this.pane.reset();
         this.resizing = false;
-        const observer = new ResizeObserver(() => { this.applyPanel(); this.preserveLayout(); }); observer.observe(this.stage); observer.observe(this.contentEl);
+        const observer = new ResizeObserver(() => { this.applyPanel(); });
+        observer.observe(this.stage); observer.observe(this.contentEl);
         this.surfaceCleanups.push(() => observer.disconnect());
     }
     private listen<K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, listener: (event: HTMLElementEventMap[K]) => void, options?: boolean | AddEventListenerOptions): void {
         el.addEventListener(type, listener, options); this.surfaceCleanups.push(() => el.removeEventListener(type, listener, options));
     }
     async refreshLanguage(): Promise<void> {
-        this.finishName?.(); this.dragCleanup?.();
+        this.pane.interrupt(); this.finishName?.(); this.dragCleanup?.();
         const capture = this.ideaInput.value, query = this.query, inboxQuery = this.ideaQuery;
         const searchOpen = !this.searchBar.hidden;
         await this.onOpen();
@@ -271,7 +231,7 @@ export class ComposerView extends ItemView {
     async onClose(): Promise<void> {
         if (this.autoFitFrame !== undefined) this.contentEl.ownerDocument.defaultView?.cancelAnimationFrame(this.autoFitFrame);
         this.autoFitFrame = undefined;
-        this.endTitleEdit(); this.closed = true;
+        this.endTitleEdit(); this.pane.reset(); this.closed = true;
         this.dragCleanup?.(); this.surfaceCleanups.splice(0).forEach(cleanup => cleanup());
         if (this.initialized) { this.remember(); try { await this.store.flush(); } catch { this.recovery(); } }
     }
@@ -319,6 +279,7 @@ export class ComposerView extends ItemView {
             : status === 'Draft not saved yet' ? ct('Not saved yet')
             : ct(status);
         if (this.status.textContent !== label) this.status.textContent = label;
+        this.status.classList.toggle('is-save-error', status.startsWith('Draft not saved —'));
         this.status.title = this.draft.createdPath
             ? t('已创建笔记：{path}；此草稿单独保存，不反向同步。', { path: this.draft.createdPath })
             : t('草稿保存在插件数据中，尚未创建 Markdown 笔记。可在“草稿与恢复”中备份。');
@@ -328,9 +289,6 @@ export class ComposerView extends ItemView {
         const focused = this.contentEl.ownerDocument.activeElement;
         const focusedId = focused?.closest('[data-node-id]')?.getAttribute('data-node-id');
         const focusedRole = focused?.getAttribute('role');
-        if (this.selectedNote && !this.draft.sketch?.notes.some(n => n.id === this.selectedNote)) this.selectedNote = undefined;
-        if (this.selectedAnnotation && !this.draft.sketch?.annotations.some(a => a.id === this.selectedAnnotation)) this.selectedAnnotation = undefined;
-        if (this.selectedLink && !this.draft.sketch?.links.some(l => l.id === this.selectedLink)) this.selectedLink = undefined;
         const old = this.result?.nodes.find(n => n.id === anchorId);
         const context = this.measureContext();
         const matches = searchDraft(this.draft, this.query, this.searchScope);
@@ -340,18 +298,12 @@ export class ComposerView extends ItemView {
             collapsed: projection.collapsed, branchStyles: this.branchStyles, referenceModel: projection.reference,
             measureText: (text, size, weight) => { context.font = `${weight} ${size}px ${this.measureFamily}`; return context.measureText(text).width; } });
         if (automatic.branchStyles) this.branchStyles = automatic.branchStyles;
-        if (this.draft.mode === 'sketch') {
-            this.draft.sketch ??= emptySketch();
-            settleSketchPositions(automatic, this.draft.sketch, this.result);
-        }
-        const next = this.draft.mode === 'sketch' ? sketchLayout(automatic, this.draft.sketch!) : automatic;
+        const next = automatic;
         const current = next.nodes.find(n => n.id === anchorId);
         if (anchor && old && current) this.viewport.pan((old.x - current.x) * this.viewport.scale, (old.y - current.y) * this.viewport.scale);
         const palette = this.branchColour() === 'palette';
         next.nodes.forEach(node => { node.color = palette && node.depth > 0 ? node.color : 'var(--cmm-ink)'; });
-        next.branches.forEach(branch => { branch.color = this.draft.mode === 'sketch'
-            ? sketchBranchColor(next.nodes.find(n => n.id === branch.childId)?.rootBranchId ?? branch.childId)
-            : palette ? branch.color : 'var(--cmm-branch)'; });
+        next.branches.forEach(branch => { branch.color = palette ? branch.color : 'var(--cmm-branch)'; });
         this.result = next;
         this.renderer.render(this.scene, next, { navigate: (id, event) => this.select(id, event), toggle: id => {
             const following = this.fitPolicy.enabled;
@@ -369,21 +321,16 @@ export class ComposerView extends ItemView {
             });
             if (following) { this.fitPolicy.resume(); this.queueAutoFit(); }
         },
-            toggleLabel: collapsed => collapsed ? ct('Expand branch') : ct('Collapse branch'), selected: this.selectedNote ? null : this.draft.selection,
+            toggleLabel: collapsed => collapsed ? ct('Expand branch') : ct('Collapse branch'), selected: this.draft.selection,
             matches: new Set(matches), currentMatch: matches[this.searchIndex],
-            surface: this.draft.mode === 'sketch'
-                // Free placement draws its own hand-drawn outline, so the card is flattened away.
-                ? { ...DEFAULT_SURFACE, cardFill: 'none', rootFill: 'none', cardStroke: 'none', rootStroke: 'none', cardStrokeWidth: 0, rootStrokeWidth: 0 }
-                : { ...DEFAULT_SURFACE, cardFill: 'var(--cmm-node-fill, var(--cmm-paper-raised))' },
+            surface: DEFAULT_SURFACE,
             contextMenu: (id, event) => { if (!this.selected.includes(id)) this.select(id); this.nodeMenu(event); } });
-        if (this.draft.mode === 'sketch') paintSketch(this.scene, next, this.draft.sketch ?? emptySketch(), this.selectedNote, this.selectedAnnotation, this.selectedLink);
-        else this.scene.querySelector('.cmm-sketch-overlays')?.remove();
         // Node chrome is reused across renders: rebuilding it for every keystroke and drag frame
         // was the dominant cost in this view.
         const geometryById = new Map(next.nodes.map(n => [n.id, n]));
         for (const group of Array.from(this.scene.querySelectorAll<SVGGElement>('[data-node-id]'))) {
             const id = group.getAttribute('data-node-id')!, node = this.node(id);
-            group.classList.toggle('is-multiselected', !this.selectedNote && this.selected.includes(id)); group.classList.add(`is-${node.type}`);
+            group.classList.toggle('is-multiselected', this.selected.includes(id)); group.classList.add(`is-${node.type}`);
             const geometry = geometryById.get(id); if (!geometry) continue;
             let add = group.querySelector<SVGGElement>('.cmm-composer-node-add');
             if (!add) {
@@ -423,7 +370,7 @@ export class ComposerView extends ItemView {
             } else check?.remove();
         }
         this.outline ??= new OrderedOutline(this.stage);
-        const showOutline = this.outlineVisible && this.draft.mode !== 'sketch';
+        const showOutline = this.outlineVisible;
         this.outline.element.hidden = !showOutline;
         this.svg.classList.toggle('cmm-map-hidden', showOutline);
         if (showOutline) this.outline.render(projection.model, projection.collapsed, this.draft.selection,
@@ -432,9 +379,6 @@ export class ComposerView extends ItemView {
         this.renderDrawer();
         this.searchLabel.textContent = matches.length ? `${this.searchIndex + 1} / ${matches.length}` : this.query ? ct('No results') : '';
         this.documentButton.textContent = this.draft.root.title || ct('Untitled');
-        this.updateSketchControls();
-        this.emptyHint.hidden = !!this.draft.root.children.length;
-        this.positionContext();
         if (focusedId && focusedRole && ['link', 'button', 'checkbox'].includes(focusedRole) && !focused?.isConnected) {
             this.scene.querySelector<SVGElement>(`[data-node-id="${CSS.escape(focusedId)}"] [role="${focusedRole}"]`)?.focus();
         }
@@ -456,11 +400,11 @@ export class ComposerView extends ItemView {
     private transform(): void {
         this.readability ??= new ReadabilityHint(this.stage, () => {
             if (!this.result) return;
-            this.fitPolicy.pause();
+            this.pane.manual(); this.fitPolicy.pause();
             readNode(this.result, this.viewport, this.draft.selection, this.svg.clientWidth, this.svg.clientHeight);
             this.transform(); this.remember();
         }, () => { this.outlineVisible = true; this.render(); this.app.workspace.requestSaveLayout(); });
-        this.readability.update(this.result, this.viewport.scale, this.outlineVisible || this.draft.mode === 'sketch' || this.editingActive || !this.fitPolicy.enabled);
+        this.readability.update(this.result, this.viewport.scale, this.outlineVisible || this.editingActive || !this.fitPolicy.enabled);
 
         this.contentEl.classList.toggle('is-overview', this.viewport.scale < .55);
         if (this.zoomLabel) this.zoomLabel.textContent = Math.round(this.viewport.scale * 100) + '%';
@@ -468,28 +412,34 @@ export class ComposerView extends ItemView {
         this.positionContext();
     }
     private fit(): void {
+        this.pane.manual();
         if (!this.result) return;
         this.fitPolicy.resume();
         this.viewport.fit(this.result.bounds, this.svg.clientWidth || 800, this.svg.clientHeight || 600);
+        this.fitPolicy.changed(this.svg.clientWidth, this.svg.clientHeight, this.structureKey());
         this.transform(); this.remember();
+    }
+    private structureKey(): string {
+        return this.result?.nodes.map(node => `${node.id}:${node.children}:${node.collapsed}`).join('|') ?? '';
     }
     private queueAutoFit(): void {
         const win = this.contentEl.ownerDocument?.defaultView;
         if (!win || this.autoFitFrame !== undefined) return;
         this.autoFitFrame = win.requestAnimationFrame(() => {
             this.autoFitFrame = undefined;
-            if (this.closed || !this.result || this.outlineVisible || this.draft.mode === 'sketch') return;
+            if (this.closed || !this.result || this.outlineVisible) return;
             const target = this.contentEl.ownerDocument.activeElement;
             const blocked = this.editingActive || !!target?.closest('input, textarea, [contenteditable="true"]');
-            const structure = this.result.nodes.map(node => `${node.id}:${node.children}:${node.collapsed}`).join('|');
+            const structure = this.structureKey();
             if (!this.fitPolicy.changed(this.svg.clientWidth, this.svg.clientHeight, structure, blocked)) return;
-            this.viewport.fit(this.result.bounds, this.svg.clientWidth, this.svg.clientHeight);
+            if (this.split.classList.contains('has-body') || this.drawerOpen)
+                this.pane.place(this.viewport, this.result, this.draft.selection, this.svg.clientWidth, this.svg.clientHeight, true, true);
+            else this.viewport.fit(this.result.bounds, this.svg.clientWidth, this.svg.clientHeight);
             this.transform(); this.rememberViewport();
         });
     }
-    private zoom(factor: number): void { this.fitPolicy.pause(); this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.rememberViewport(); }
+    private zoom(factor: number): void { this.pane.manual(); this.fitPolicy.pause(); this.viewport.zoom(factor, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.transform(); this.rememberViewport(); }
     private select(id: string, event?: MouseEvent | KeyboardEvent): void {
-        this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined;
         this.finishName?.(); const previous = this.selected;
         if (event?.shiftKey && this.selectionAnchor) {
             const visible = this.visibleOrder(), a = visible.indexOf(this.selectionAnchor), b = visible.indexOf(id);
@@ -507,58 +457,48 @@ export class ComposerView extends ItemView {
             group.classList.toggle('is-multiselected', this.selected.includes(key));
         }
         for (const row of Array.from(this.drawerList.children)) row.classList.toggle('is-selected', this.selected.includes(row.getAttribute('data-node-id')!));
-        this.syncBody(); this.positionContext(); this.stage.focus(); this.remember();
+        this.syncBody(); this.positionContext(); this.stage.focus({ preventScroll: true }); this.remember();
     }
     private syncBody(): void {
-        const free = this.draft.sketch?.notes.find(n => n.id === this.selectedNote);
-        if (free) {
-            if (this.body.value !== free.body) this.body.value = free.body;
-            this.breadcrumb.empty(); this.breadcrumb.createSpan({ text: ct('Free note') });
-            this.button(this.breadcrumb, free.title, () => this.renameNote());
-            this.body.setAttribute('aria-label', `${ct('Free note')}: ${free.title}`);
-            this.bodyPreview.textContent = plainPreview(free.body) || ct('Add body…');
-            return;
-        }
         const node = this.node(); if (this.body.value !== node.body) this.body.value = node.body;
         const all = entries(this.draft, true), path: ComposerNode[] = []; let current: ComposerNode | undefined = node;
         while (current) { path.unshift(current); current = all.find(e => e.node.id === current!.id)?.parent; }
         this.breadcrumb.empty();
-        for (const item of path) { this.button(this.breadcrumb, item.title || ct('Untitled'), () => this.select(item.id)); }
+        for (const item of path) {
+            const title = item.title || ct('Untitled');
+            const crumb = this.button(this.breadcrumb, title, () => this.select(item.id));
+            crumb.title = title;
+            if (item === node) crumb.setAttribute('aria-current', 'location');
+        }
         this.body.setAttribute('aria-label', node === this.draft.root ? ct('Document introduction') : ct('{title}: direct body', { title: node.title }));
         this.bodyPreview.textContent = plainPreview(node.body) || ct('Add body…');
         this.bodyPreview.title = ct('Edit body');
 
     }
     private applyPanel(): void {
-        const visible = this.draft.panel === 'show' || (this.draft.panel === 'auto' && (this.autoPanel || this.draft.mode === 'sketch'));
+        const visible = this.draft.panel === 'show' || (this.draft.panel === 'auto' && this.autoPanel);
         this.pinButton?.setAttribute('aria-pressed', String(this.draft.panel === 'show'));
         if (visible && this.drawerOpen) {
             this.drawerOpen = false; this.renderDrawer();
         }
-        this.writingButton?.setAttribute('aria-pressed', String(visible && this.draft.mode !== 'sketch'));
-        this.modeButton?.setAttribute('aria-pressed', String(!visible && this.draft.mode !== 'sketch'));
-        this.split.classList.toggle('has-body', visible); this.panel.setCssStyles({ width: `${this.draft.panelWidth * 100}%` });
-        this.stage.inert = visible && this.contentEl.clientWidth <= 720;
+        this.writingButton?.setAttribute('aria-pressed', String(visible));
+        this.modeButton?.setAttribute('aria-pressed', String(!visible));
+        this.split.classList.toggle('has-body', visible);
+        this.split.setCssProps({ '--cmm-stacked': ((this.draft.stackedRatio ?? .45) * 100) + '%' });
+        this.split.querySelector('.cmm-composer-divider')?.setAttribute('aria-orientation', this.split.clientWidth <= 720 ? 'horizontal' : 'vertical');
+        const ratio = this.draft.panelWidth === .35 && this.split.clientWidth < 1200 ? .38 : this.draft.panelWidth;
+        this.panel.setCssStyles({ width: (ratio * 100) + '%' });
         this.bodyPreview.hidden = visible;
-        this.bodyPreview.textContent = plainPreview(this.draft.sketch?.notes.find(n => n.id === this.selectedNote)?.body ?? this.node().body) || ct('Add body…');
+        this.positionContext();
+        this.bodyPreview.textContent = plainPreview(this.node().body) || ct('Add body…');
         this.preserveLayout();
     }
     private preserveLayout(): void {
-        if (!this.svg || this.resizing) return;
-        const rect = this.svg.getBoundingClientRect(), old = this.layoutRect;
-        this.layoutRect = rect;
-        if (this.fitPolicy.enabled && this.draft.mode !== 'sketch') { this.queueAutoFit(); return; }
-        if (!old || !rect.width || (old.left === rect.left && old.top === rect.top && old.width === rect.width && old.height === rect.height)) return;
-        this.resizing = true;
-        const node = this.result?.nodes.find(n => n.id === this.draft.selection);
-        if (node) {
-            this.viewport.pan(old.left - rect.left, old.top - rect.top);
-            // The pan above is this method's own mutation, so repaint here: ensureVisible returns
-            // without transforming when the node is already inside its margins.
-            this.transform();
-            this.ensureVisible();
-        } else { this.viewport.pan((rect.width - old.width) / 2, (rect.height - old.height) / 2); this.transform(); }
-        this.resizing = false; this.remember();
+        if (!this.svg || !this.result || this.resizing || this.outlineVisible) return;
+        const split = this.split.classList.contains('has-body') || this.drawerOpen;
+        if (this.pane.resize(this.svg, this.scene, this.viewport, this.result, this.draft.selection, split, this.fitPolicy.enabled, true)) {
+            this.transform(); this.rememberViewport();
+        }
     }
     private visibleOrder(): string[] {
         const visible = new Set(this.result?.nodes.map(n => n.id));
@@ -617,8 +557,6 @@ export class ComposerView extends ItemView {
             row.classList.toggle('is-selected', this.selected.includes(node.id)); row.classList.toggle('is-match', matches.includes(node.id));
             const label = this.button(row, `${node.type === 'todo' ? node.checked ? '☑ ' : '☐ ' : ''}${node.title || ct('New idea')}`, event => this.select(node.id, event));
             label.className = 'cmm-composer-idea-title';
-            row.draggable = this.draft.mode === 'sketch';
-            row.ondragstart = event => { event.dataTransfer?.setData('application/x-cmm-idea', node.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'; };
             label.ondblclick = () => { this.select(node.id); this.rename(false); };
             if (node.body.trim()) { const preview = row.createDiv({ cls: 'cmm-composer-idea-preview', text: plainPreview(node.body) }); preview.onclick = event => this.select(node.id, event); }
             if (node.children.length) {
@@ -774,7 +712,7 @@ export class ComposerView extends ItemView {
         const input = this.contentEl.ownerDocument.createElement('textarea');
         input.className = geometry ? 'cmm-composer-title-input' : 'cmm-composer-idea-input'; input.rows = 1;
         input.setAttribute('aria-label', fresh ? ct('New section title') : ct('Rename node'));
-        input.value = original; this.nameInput = input; this.contextBar.hidden = true;
+        input.value = original; this.nameInput = input; this.contextBar.hidden = true; this.emptyHint.hidden = true;
         let foreign: SVGForeignObjectElement | undefined;
         let box: SVGRectElement | null = null;
         if (geometry) {
@@ -849,12 +787,8 @@ export class ComposerView extends ItemView {
         if (mod && event.key.toLowerCase() === 'f' && target !== this.body) { event.preventDefault(); this.openSearch(); return; }
         if (mod && event.key === 'Enter') { event.preventDefault(); this.autoPanel = true; this.draft.panel = this.draft.panel === 'hide' ? 'auto' : this.draft.panel; this.applyPanel(); this.body.focus(); return; }
         if (mod && event.key.toLowerCase() === 'z') { event.preventDefault(); event.stopPropagation(); if (event.shiftKey) this.history.redo(); else this.history.undo(); this.render(true); this.ensureVisible(); this.remember(); return; }
-        if (event.key === 'F2' && !target.closest('textarea, input, [contenteditable=true]')) { event.preventDefault(); event.stopPropagation(); if (this.selectedNote) this.renameNote(); else this.rename(false); return; }
+        if (event.key === 'F2' && !target.closest('textarea, input, [contenteditable=true]')) { event.preventDefault(); event.stopPropagation(); this.rename(false); return; }
         if (target.closest('textarea, input, select, button')) { if (event.key === 'Escape' && target === this.body) { event.preventDefault(); this.closeBody(); } return; }
-        if (this.draft.mode === 'sketch' && (event.key === 'Delete' || event.key === 'Backspace') && (this.selectedNote || this.selectedAnnotation || this.selectedLink)) {
-            event.preventDefault(); event.stopPropagation();
-            this.deleteSketchSelection(); return;
-        }
         let handled = true;
         if (event.altKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) this.structure(({ ArrowLeft: 'promote', ArrowRight: 'demote', ArrowUp: 'up', ArrowDown: 'down' } as const)[event.key as 'ArrowLeft']);
         else if (event.key === 'Enter') this.add(false);
@@ -863,9 +797,6 @@ export class ComposerView extends ItemView {
         else if (event.key === '0') this.fit();
         else if (event.key === '+' || event.key === '=') this.zoom(1.18);
         else if (event.key === '-') this.zoom(.85);
-        else if (event.key === 'Escape' && this.draft.mode === 'sketch' && (this.linkStart || this.sketchTool !== 'select')) {
-            this.linkStart = undefined; this.sketchTool = 'select'; this.updateSketchControls();
-        }
         else if (event.key === 'Escape' && this.draft.focusNode) this.focusBranch();
         else if (event.key.startsWith('Arrow')) {
             const all = entries(this.draft, true), current = all.find(e => e.node.id === this.draft.selection)!;
@@ -875,18 +806,7 @@ export class ComposerView extends ItemView {
         } else handled = false;
         if (handled) { event.preventDefault(); event.stopPropagation(); }
     }
-    private deleteSketchSelection(): void {
-        const noteId = this.selectedNote, annotationId = this.selectedAnnotation, linkId = this.selectedLink;
-        this.change(draft => { if (noteId) { draft.sketch!.notes = draft.sketch!.notes.filter(n => n.id !== noteId); draft.sketch!.links = draft.sketch!.links.filter(l => l.from !== noteId && l.to !== noteId); }
-            if (annotationId) draft.sketch!.annotations = draft.sketch!.annotations.filter(a => a.id !== annotationId);
-            if (linkId) draft.sketch!.links = draft.sketch!.links.filter(l => l.id !== linkId); });
-        this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined; this.syncBody();
-    }
     private idAt(target: EventTarget | null): string | undefined { return (target as Element | null)?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? undefined; }
-    private noteAt(target: EventTarget | null): string | undefined { return (target as Element | null)?.closest?.('[data-free-note-id]')?.getAttribute('data-free-note-id') ?? undefined; }
-    private canvasPoint(x: number, y: number): { x: number; y: number } {
-        const rect = this.svg.getBoundingClientRect(); return { x: (x - rect.left - this.viewport.offset.x) / this.viewport.scale, y: (y - rect.top - this.viewport.offset.y) / this.viewport.scale };
-    }
     private openAppearancePicker(): void {
         if (this.showAppearance) { this.showAppearance(this.contentEl); return; }
         const initial = { appearance: this.contentEl.dataset.cmmAppearance as AppearancePreset,
@@ -895,177 +815,9 @@ export class ComposerView extends ItemView {
             this.contentEl.dataset.cmmAppearance = initial.appearance; this.contentEl.dataset.cmmMaterial = initial.surfaceMaterial;
         }).open();
     }
-    private setWorkspaceMode(mode: 'structured' | 'sketch'): void {
-        this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined;
-        this.sketchTool = 'select'; this.linkStart = undefined;
-        this.autoPanel = false; this.draft.panel = mode === 'sketch' ? 'auto' : 'hide';
-        if (this.draft.mode !== mode) this.change(draft => { draft.mode = mode; }, '', true);
-        else { this.applyPanel(); this.updateSketchControls(); }
-        this.stage.focus(); this.remember();
-    }
-    private updateSketchControls(): void {
-        const sketch = this.draft.mode === 'sketch'; this.contentEl.classList.toggle('is-sketch', sketch);
-        this.modeButton.textContent = ct('Structured');
-        this.sketchModeButton.setAttribute('aria-pressed', String(sketch));
-        this.modeButton.setAttribute('aria-label', ct('Structured')); this.modeButton.setAttribute('aria-pressed', String(!sketch && !this.split.classList.contains('has-body')));
-        this.arrangeButton.hidden = !sketch; this.sketchTools.hidden = !sketch;
-        this.sketchTools.querySelectorAll<HTMLElement>('[data-tool]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tool === this.sketchTool)));
-        const connect = this.sketchTools.querySelector<HTMLButtonElement>('[data-tool="link"]');
-        if (connect) connect.textContent = this.linkStart ? ct('Choose target') : ct('Connect');
-    }
-    private arrangeSketch(): void {
-        this.result = undefined;
-        this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.positions = {}; }); this.fit();
-    }
-    private createFreeNote(position: { x: number; y: number }, title = ct('New idea'), body = '', sourceIdeaId?: string, rename = true): void {
-        const note: FreeNote = { id: sketchId('note'), title, body,
-            position: { x: position.x - SKETCH_NOTE_SIZE.width / 2, y: position.y - SKETCH_NOTE_SIZE.height / 2 }, sourceIdeaId };
-        if (this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.notes.push(note); })) {
-            this.sketchTool = 'select'; this.linkStart = undefined; this.updateSketchControls();
-            this.selectNote(note.id); if (rename) this.renameNote();
-        }
-    }
-    private selectNote(id: string): void {
-        this.selectedNote = id; this.selectedAnnotation = undefined; this.selectedLink = undefined; this.interacted = true;
-        this.autoPanel = true; if (this.draft.panel === 'hide') this.draft.panel = 'auto';
-        this.scene.querySelectorAll('.cmm-sketch-note').forEach(note => note.classList.toggle('is-selected', note.getAttribute('data-free-note-id') === id));
-        this.scene.querySelectorAll('.cmm-organic-node').forEach(node => node.classList.remove('is-selected', 'is-multiselected'));
-        this.syncBody(); this.applyPanel(); this.positionContext(); this.stage.focus();
-    }
-    private renameNote(): void {
-        const note = this.draft.sketch?.notes.find(n => n.id === this.selectedNote); if (!note) return;
-        this.prompt(ct('Free note'), note.title, title => {
-            if (!title.trim()) return false;
-            this.change(draft => { const current = draft.sketch?.notes.find(n => n.id === note.id); if (current) current.title = title.trim(); });
-        });
-    }
-    private convertNote(id: string): void {
-        const note = this.draft.sketch?.notes.find(n => n.id === id); if (!note) return;
-        this.change(draft => {
-            const parent = entries(draft).some(e => e.node.id === draft.selection) ? this.node(draft.selection, draft) : draft.root;
-            const node = newNode(note.title, 'heading'); node.body = note.body;
-            parent.children.push(node); parent.collapsed = false;
-            draft.sketch!.positions[node.id] = { ...note.position };
-            draft.sketch!.notes = draft.sketch!.notes.filter(n => n.id !== id);
-            draft.sketch!.links = draft.sketch!.links.map(l => ({ ...l, from: l.from === id ? node.id : l.from, to: l.to === id ? node.id : l.to }));
-            draft.sketch!.annotations = draft.sketch!.annotations.map(mark => mark.anchorId === id ? { ...mark, anchorId: node.id } : mark);
-            draft.selection = node.id; draft.selections = [node.id];
-        }); this.selectedNote = undefined; this.render();
-    }
-    private sketchPointer(event: PointerEvent): void {
-        if (event.button !== 0 || (event.target as Element).closest('input, textarea, [role=button], [role=checkbox]')) return;
-        if (this.sketchTool === 'select') this.suppressSketchClick = false;
-        const nodeId = this.idAt(event.target), noteId = this.noteAt(event.target);
-        const annotationId = (event.target as Element).closest('[data-annotation-id]')?.getAttribute('data-annotation-id') ?? undefined;
-        const linkId = (event.target as Element).closest('[data-link-id]')?.getAttribute('data-link-id') ?? undefined;
-        if (linkId) {
-            this.selectedAnnotation = undefined; this.selectedNote = undefined; this.selectedLink = linkId;
-            this.scene.querySelectorAll('.cmm-sketch-link').forEach(link => link.classList.toggle('is-selected', link.getAttribute('data-link-id') === linkId));
-            this.scene.querySelectorAll('.cmm-sketch-note, .cmm-sketch-annotation').forEach(item => item.classList.remove('is-selected'));
-            this.syncBody(); this.positionContext(); this.stage.focus(); return;
-        }
-        if (annotationId && this.sketchTool === 'select') {
-            event.preventDefault();
-            this.selectedAnnotation = annotationId; this.selectedNote = undefined; this.selectedLink = undefined;
-            this.scene.querySelectorAll('.cmm-sketch-annotation').forEach(item => item.classList.toggle('is-selected', item.getAttribute('data-annotation-id') === annotationId));
-            this.scene.querySelectorAll('.cmm-sketch-note, .cmm-sketch-link').forEach(item => item.classList.remove('is-selected'));
-            this.scene.querySelectorAll('.cmm-sketch-handle').forEach(item => item.remove());
-            const mark = this.draft.sketch?.annotations.find(item => item.id === annotationId);
-            if (mark && mark.kind !== 'text') {
-                const group = this.scene.querySelector<SVGGElement>(`[data-annotation-id="${CSS.escape(annotationId)}"]`);
-                for (const endpoint of ['start', 'end'] as const) {
-                    const at = mark[endpoint]; group?.append(svgElement(this.scene.ownerDocument, 'circle', { class: 'cmm-sketch-handle', 'data-endpoint': endpoint, cx: at.x, cy: at.y, r: 5 }));
-                }
-            }
-            this.syncBody(); this.positionContext(); this.stage.focus(); this.dragAnnotation(event, annotationId); return;
-        }
-        if (this.sketchTool === 'link') {
-            const target = noteId ?? nodeId;
-            if (target) { event.preventDefault(); event.stopPropagation();
-                if (this.linkStart && this.linkStart !== target) { const from = this.linkStart; this.linkStart = undefined;
-                    this.change(draft => { draft.sketch ??= emptySketch(); if (!draft.sketch.links.some(l => (l.from === from && l.to === target) || (l.from === target && l.to === from))) draft.sketch.links.push({ id: sketchId('link'), from, to: target }); });
-                    this.sketchTool = 'select';
-                } else this.linkStart = target; this.updateSketchControls(); }
-            return;
-        }
-        const start = this.canvasPoint(event.clientX, event.clientY);
-        if (this.sketchTool !== 'select') {
-            event.preventDefault(); event.stopPropagation(); this.suppressSketchClick = true;
-            const tool = this.sketchTool, win = this.contentEl.ownerDocument.defaultView!, annotationId = sketchId('annotation');
-            const target = noteId ?? nodeId;
-            if (target && (tool === 'ellipse' || tool === 'highlight')) {
-                const box = noteId ? SKETCH_NOTE_SIZE : this.result?.nodes.find(n => n.id === nodeId);
-                if (!box) return;
-                const a = tool === 'ellipse' ? { x: -5, y: -5 } : { x: 11, y: box.height * .66 };
-                const b = tool === 'ellipse' ? { x: box.width + 5, y: box.height + 5 } : { x: box.width - 11, y: box.height * .66 + 1 };
-                this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.annotations.push({ id: annotationId, kind: tool, anchorId: target, start: a, end: b }); });
-                this.sketchTool = 'select'; this.updateSketchControls(); return;
-            }
-            if (target) return;
-            const move = (e: PointerEvent) => { if (e.pointerId !== event.pointerId || tool === 'text') return;
-                paintSketchPreview(this.scene, { id: annotationId, kind: tool, start, end: this.canvasPoint(e.clientX, e.clientY) }); };
-            const end = (e: PointerEvent) => { if (e.pointerId !== event.pointerId) return; cleanup(); const finish = this.canvasPoint(e.clientX, e.clientY);
-                if (tool === 'text') {
-                    this.sketchTool = 'select'; this.updateSketchControls();
-                    this.prompt(ct('Text note'), '', text => { if (text.trim()) this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.annotations.push({ id: sketchId('annotation'), kind: 'text', start, end: start, text: text.trim() }); }); });
-                } else if (Math.hypot(finish.x - start.x, finish.y - start.y) > 8) {
-                    this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.annotations.push({ id: annotationId, kind: tool, start, end: finish }); });
-                    this.sketchTool = 'select'; this.updateSketchControls();
-                } };
-            const cleanup = () => { paintSketchPreview(this.scene); win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', end); win.removeEventListener('pointercancel', cleanup); this.dragCleanup = undefined; };
-            this.dragCleanup = cleanup; win.addEventListener('pointermove', move); win.addEventListener('pointerup', end); win.addEventListener('pointercancel', cleanup); return;
-        }
-        if (noteId || nodeId) event.preventDefault();
-        if (noteId) this.selectNote(noteId);
-        else if (nodeId) this.select(nodeId);
-        else { this.selectedNote = undefined; this.selectedAnnotation = undefined; this.selectedLink = undefined; this.syncBody(); }
-        const initial = nodeId ? this.draft.sketch?.positions[nodeId] ?? this.result?.nodes.find(n => n.id === nodeId) : noteId ? this.draft.sketch?.notes.find(n => n.id === noteId)?.position : undefined;
-        if (!initial) { this.pointer(event); return; }
-        const origin = { x: initial.x, y: initial.y }, previous = nodeId ? this.draft.sketch?.positions[nodeId] : undefined;
-        const win = this.contentEl.ownerDocument.defaultView!; let moved = false, frame = 0;
-        const move = (e: PointerEvent) => { if (e.pointerId !== event.pointerId) return; const dx = (e.clientX - event.clientX) / this.viewport.scale, dy = (e.clientY - event.clientY) / this.viewport.scale;
-            if (!moved && Math.hypot(dx, dy) < 5 / this.viewport.scale) return; moved = true; e.preventDefault();
-            const position = { x: origin.x + dx, y: origin.y + dy }; this.draft.sketch ??= emptySketch();
-            if (nodeId) this.draft.sketch.positions[nodeId] = position;
-            else { const note = this.draft.sketch.notes.find(n => n.id === noteId); if (note) note.position = position; }
-            if (nodeId) { if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; this.render(); }); }
-            else if (noteId && this.result) paintSketchNoteMove(this.scene, this.result, this.draft.sketch, noteId);
-        };
-        const cleanup = () => { win.cancelAnimationFrame(frame); win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', end); win.removeEventListener('pointercancel', cancel); this.dragCleanup = undefined; };
-        const cancel = () => { cleanup(); if (nodeId) { if (previous) this.draft.sketch!.positions[nodeId] = previous; else if (this.draft.sketch) delete this.draft.sketch.positions[nodeId]; } else { const note = this.draft.sketch?.notes.find(n => n.id === noteId); if (note) note.position = origin; } this.render(); };
-        const end = (e: PointerEvent) => { if (e.pointerId !== event.pointerId) return; cleanup(); if (!moved) return;
-            // The drag wrote the live position; fall back to where the pointer left it.
-            const position: { x: number; y: number } | undefined = nodeId ? this.draft.sketch?.positions[nodeId] : this.draft.sketch?.notes.find(n => n.id === noteId)?.position;
-            if (!position) return;
-            if (nodeId) { if (previous) this.draft.sketch!.positions[nodeId] = previous; else delete this.draft.sketch!.positions[nodeId]; this.change(draft => { draft.sketch ??= emptySketch(); draft.sketch.positions[nodeId] = position; }, '', false); }
-            else { const note = this.draft.sketch?.notes.find(n => n.id === noteId); if (note) note.position = origin; this.change(draft => { const target = draft.sketch?.notes.find(n => n.id === noteId); if (target) target.position = position; }, '', false); }
-            this.render(); this.remember(); };
-        this.dragCleanup = cleanup; win.addEventListener('pointermove', move); win.addEventListener('pointerup', end); win.addEventListener('pointercancel', cancel);
-    }
-    private dragAnnotation(event: PointerEvent, id: string): void {
-        const mark = this.draft.sketch?.annotations.find(a => a.id === id); if (!mark) return;
-        const start = { ...mark.start }, finish = { ...mark.end }, win = this.contentEl.ownerDocument.defaultView!;
-        const endpoint = (event.target as Element).closest('[data-endpoint]')?.getAttribute('data-endpoint');
-        let moved = false, frame = 0;
-        const move = (e: PointerEvent) => { if (e.pointerId !== event.pointerId) return;
-            const dx = (e.clientX - event.clientX) / this.viewport.scale, dy = (e.clientY - event.clientY) / this.viewport.scale;
-            if (!moved && Math.hypot(dx, dy) < 5 / this.viewport.scale) return; moved = true;
-            const current = this.draft.sketch?.annotations.find(a => a.id === id); if (!current) return;
-            if (endpoint !== 'end') current.start = { x: start.x + dx, y: start.y + dy };
-            if (endpoint !== 'start') current.end = { x: finish.x + dx, y: finish.y + dy };
-            if (endpoint) { if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; this.render(); }); }
-            else this.scene.querySelector<SVGGElement>(`[data-annotation-id="${CSS.escape(id)}"]`)?.setAttribute('transform', `translate(${dx} ${dy})`); };
-        const cleanup = () => { win.cancelAnimationFrame(frame); win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', end); win.removeEventListener('pointercancel', cancel); this.dragCleanup = undefined; };
-        const cancel = () => { cleanup(); const current = this.draft.sketch?.annotations.find(a => a.id === id); if (current) { current.start = start; current.end = finish; } this.render(); };
-        const end = (e: PointerEvent) => { if (e.pointerId !== event.pointerId) return; cleanup(); if (!moved) return;
-            const current = this.draft.sketch?.annotations.find(a => a.id === id); if (!current) return;
-            const destination = { start: current.start, end: current.end }; current.start = start; current.end = finish;
-            this.change(draft => { const target = draft.sketch?.annotations.find(a => a.id === id); if (target) Object.assign(target, destination); }); };
-        this.dragCleanup = cleanup; win.addEventListener('pointermove', move); win.addEventListener('pointerup', end); win.addEventListener('pointercancel', cancel);
-    }
     private pointer(event: PointerEvent): void {
         if (event.button !== 0 || (event.target as Element).closest('input, textarea, [role="button"], [role="checkbox"], .cmm-composer-idea-fold')) return;
-        this.finishName?.(); this.dragCleanup?.();
+        this.pane.interrupt(); this.finishName?.(); this.dragCleanup?.();
         const id = this.idAt(event.target), start = { x: event.clientX, y: event.clientY }; let last = start, moved = false;
         const ids = id && this.selected.includes(id) ? this.selected : id ? [id] : [];
         let drop: (DropHit & { valid: boolean }) | undefined, frame = 0, hoverSince = 0;
@@ -1143,16 +895,18 @@ export class ComposerView extends ItemView {
         };
         const move = (e: PointerEvent) => {
             if (e.pointerId !== event.pointerId) return;
-            if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
+            if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < (event.pointerType === 'touch' ? 10 : 5)) return;
             const first = !moved; moved = true; e.preventDefault();
             this.fitPolicy.pause();
-            if (!id) { this.fitPolicy.pause(); this.viewport.pan(e.clientX - last.x, e.clientY - last.y); }
+            if (!id) { this.pane.manual(); this.viewport.pan(e.clientX - last.x, e.clientY - last.y); }
             last = { x: e.clientX, y: e.clientY }; this.transform();
-            if (id) { feedback(); if (first) { this.contentEl.classList.add('is-dragging'); frame = win.requestAnimationFrame(tick); } }
+            if (id) { feedback(); if (first) { this.contentEl.classList.add('is-dragging');
+                this.scene.querySelectorAll('[data-node-id]').forEach(el => el.classList.toggle('is-drag-source', ids.includes(el.getAttribute('data-node-id')!)));
+                frame = win.requestAnimationFrame(tick); } }
         };
         const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cleanup(); } };
         const cleanup = () => {
-            win.cancelAnimationFrame(frame); clear(); this.contentEl.classList.remove('is-dragging');
+            win.cancelAnimationFrame(frame); clear(); this.scene.querySelectorAll('.is-drag-source').forEach(el => el.classList.remove('is-drag-source')); this.contentEl.classList.remove('is-dragging');
             win.removeEventListener('pointermove', move); win.removeEventListener('pointerup', end); win.removeEventListener('pointercancel', cancel); win.removeEventListener('blur', cancel); win.removeEventListener('keydown', escape, true);
             preview.remove(); ghost.remove(); this.dragCleanup = undefined;
             if (moved) {
@@ -1171,15 +925,8 @@ export class ComposerView extends ItemView {
             const onCanvas = last.x >= canvas.left && last.x <= canvas.right && last.y >= canvas.top && last.y <= canvas.bottom;
             if (moved && id && fromInbox && onCanvas && (!drop || drop.valid)) {
                 const destination = drop ?? { target: this.draft.root.id, position: 'child' as const };
-                const point = this.canvasPoint(last.x, last.y);
                 this.change(draft => {
                     transferNodes(draft, ids, destination);
-                    if (draft.mode === 'sketch') {
-                        draft.sketch ??= emptySketch();
-                        selectedRoots(draft, ids).forEach((entry, index) => {
-                            draft.sketch!.positions[entry.node.id] = { x: point.x - 55, y: point.y - 25 + index * 64 };
-                        });
-                    }
                     draft.selection = id; draft.selections = ids;
                 }, '', true, false);
                 this.ensureVisible(); this.stage.focus();
@@ -1192,20 +939,30 @@ export class ComposerView extends ItemView {
     private closeBody(): void { this.autoPanel = false; this.draft.panel = 'hide'; this.applyPanel(); this.remember(); this.stage.focus(); }
     private openBody(): void {
         this.autoPanel = true; if (this.draft.panel === 'hide') this.draft.panel = 'auto'; this.applyPanel();
-        if (this.result && this.viewport.scale < .95) { this.viewport.zoom(.95 / this.viewport.scale, this.svg.clientWidth / 2, this.svg.clientHeight / 2); this.ensureVisible(); this.transform(); }
-        this.body.focus(); this.remember();
+        this.body.focus({ preventScroll: true }); this.remember();
     }
     private positionContext(): void {
         if (!this.contextBar) return;
         const node = this.result?.nodes.find(n => n.id === this.draft.selection);
-        this.contextBar.hidden = !node || !this.interacted || !!this.nameInput || !!this.selectedNote || !!this.selectedAnnotation || !!this.selectedLink;
-        if (this.emptyHint) this.emptyHint.hidden = !!this.draft.root.children.length || this.draft.mode === 'sketch';
+        this.contextBar.hidden = this.outlineVisible || !node || !this.interacted || !!this.nameInput;
+        this.emptyHint.hidden = !node || !!this.draft.root.body || !!this.draft.root.children.length
+            || this.outlineVisible || this.split.classList.contains('has-body') || !!this.nameInput;
         if (!node) return;
         const x = node.x * this.viewport.scale + this.viewport.offset.x;
         const y = (node.y + node.height) * this.viewport.scale + this.viewport.offset.y;
         this.contextBar.setCssStyles({ left: Math.max(8, Math.min(x, this.stage.clientWidth - this.contextBar.offsetWidth - 8)) + 'px',
             top: Math.max(8, Math.min(y + 12, this.stage.clientHeight - 48)) + 'px' });
-        if (this.emptyHint) this.emptyHint.setCssStyles({ left: '50%', top: Math.max(70, Math.min(y + 32, this.stage.clientHeight - 210)) + 'px' });
+        if (!this.emptyHint.hidden) {
+            const top = y + (this.contextBar.hidden ? 22 : 54);
+            const bottom = this.stage.clientHeight - 74;
+            const height = this.emptyHint.offsetHeight;
+            const above = y - node.height * this.viewport.scale - height - 18;
+            const position = top + height <= bottom ? top : above;
+            this.emptyHint.hidden = position < 56 || position + height > bottom;
+            const center = x + node.width * this.viewport.scale / 2;
+            const edge = this.emptyHint.offsetWidth / 2 + 12;
+            this.emptyHint.setCssStyles({ left: Math.max(edge, Math.min(center, this.stage.clientWidth - edge)) + 'px', top: position + 'px' });
+        }
     }
     private viewMenu(event: MouseEvent): void {
         const menu = new Menu();
@@ -1268,6 +1025,12 @@ export class ComposerView extends ItemView {
         const menu = new Menu();
         const item = (title: string, action: () => unknown) =>
             menu.addItem(entry => entry.setTitle(title).onClick(() => { void action(); }));
+        if (legacyNotes(this.draft).length) item(ct('Extract old notes to Ideas'), async () => {
+            if (!this.change(extractLegacyNotes)) return;
+            this.drawerOpen = true; this.renderDrawer();
+            // A failed flush leaves the copy and its marker together for a safe retry.
+            try { await this.store.flush(); } catch { this.updateStatus(); }
+        });
         // Grouped rather than one flat list of thirteen entries: the primary action and the
         // draft-lifecycle commands stay at the top level because they are used every session.
         const section = (title: string, build: (target: Menu) => void) => menu.addItem(entry => {
@@ -1406,7 +1169,7 @@ export class ComposerView extends ItemView {
                 await this.leaf.setViewState({ type: ORGANIC_VIEW, active: true, state: { file: path, writing: true, viewport, writingState, splitRatio: 1 - snapshot.panelWidth, editorVisible: snapshot.panel !== 'hide', composerLayout: snapshot.layout } });
                 if (!(this.leaf.view instanceof OrganicMindMapView) || !this.leaf.view.isWriting)
                     throw new Error(ct('Created {path}, but Organic Edit could not be initialized. Your draft is retained in Restore Composer Draft.', { path }));
-                const hasCanvasObjects = !!(snapshot.sketch?.notes.length || snapshot.sketch?.links.length || snapshot.sketch?.annotations.length);
+        const hasCanvasObjects = !!snapshot.sketch && Object.values(snapshot.sketch).some(value => value && typeof value === 'object' && Object.keys(value).length);
                 if (!generated.omitted && !hasCanvasObjects) await this.store.remove(snapshot.draftId);
                 modal.close(); new Notice(`${ct('Created {path}', { path })}${generated.omitted || hasCanvasObjects ? ct(' · Composer draft retained with canvas ideas.') : ''}`);
             } catch (failure) { error.textContent = ct((failure as Error).message); }

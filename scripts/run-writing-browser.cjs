@@ -11,7 +11,8 @@ const { chromium } = requireTooling('Writing browser');
   await page.goto(pathToFileURL(path.resolve('tmp/writing-browser/index.html')).href);
   await page.waitForFunction(()=>window.testDone||window.testError,{},{timeout:30000});
   console.log(await page.locator('#report').textContent());
-  if(!await page.evaluate(()=>!!window.testError)) {
+  if(await page.evaluate(()=>!!window.testError)) throw new Error(await page.evaluate(()=>window.testError));
+  {
    const blank=await page.evaluate(()=>{
     const svg=window.writingTest.view.svg,r=svg.getBoundingClientRect();
     for(let y=r.top+10;y<r.bottom-40;y+=20)for(let x=r.left+10;x<r.right-40;x+=20)

@@ -15,7 +15,7 @@ class Element {
 }
 class Component { load() {} unload() { this.unloaded = true; } }
 
-class ItemView { constructor(leaf) { this.app = leaf.app; this.contentEl = { empty() {} }; } }
+class ItemView { constructor(leaf) { this.app = leaf.app; this.contentEl = new Element(); } }
 const obsidian = { Component, MarkdownRenderer: { render: async (app, text, el, path, component) => rendered.push({ text, el, path, component }) }, ItemView, Notice: class { constructor(message) { notices.push(message); } },
     Platform: { isMobile: false, isDesktop: true, isPhone: false, isTablet: false } };
 const output = esbuild.buildSync({ entryPoints: ['src/organic/OrganicMindMapView.ts'], bundle: true,
@@ -76,9 +76,16 @@ const { OrganicMindMapView } = sandbox.module.exports;
     view.viewport.pan(240, -120); view.zoom(1.7, 150, 200);
     const live = () => JSON.stringify({ offset: view.offset, scale: view.scale });
     const stable = live(), sourceOpens = opened.length;
+    const assertCamera = () => {
+        assert.equal(view.scale,JSON.parse(stable).scale);
+        const node=view.result.nodes.find(n=>n.id===view.state.selectedNode);
+        if (!node) return;
+        const x=node.x*view.scale+view.offset.x,y=node.y*view.scale+view.offset.y;
+        assert.ok(x>=0 && y>=0 && x+node.width*view.scale<=view.svg.clientWidth+.1 && y+node.height*view.scale<=view.svg.clientHeight+.1);
+    };
     const parent = view.model.nodes.find(n => n.title === 'Parent');
     await view.navigate(parent.id);
-    assert.equal(live(), stable);
+    assertCamera();
     assert.equal(opened.length, sourceOpens, 'Reader selection must not open source');
     assert.ok(rendered.at(-1).text.includes('**bold**'));
     assert.ok(rendered.at(-1).text.includes('| A | B |'));
@@ -90,16 +97,19 @@ const { OrganicMindMapView } = sandbox.module.exports;
     assert.equal(view.model.nodes.find(n => n.id === view.state.selectedNode).title, 'Child');
     assert.equal(rendered.at(-1).text.trim(), 'Child body');
     assert.ok(component.unloaded);
-    assert.equal(live(), stable);
+    assertCamera();
     await view.navigate(view.model.nodes.find(n => n.title === 'Empty').id);
     assert.equal(rendered.at(-1).text.trim(), '');
     assert.ok(view.readerPane.children.some(el => el.tag === 'ul'));
     await view.navigate(view.model.nodes.find(n => n.title === 'Leaf').id);
     assert.ok(rendered.at(-1).text.length > 500);
-    assert.equal(live(), stable);
+    assertCamera();
     await view.navigate(view.model.rootId);
     assert.equal(rendered.at(-1).text.trim(), 'Intro');
-    for (const visible of [false, true, false, true]) { view.readerVisible = visible; view.applySplit(); assert.equal(live(), stable); }
+    for (const visible of [false,true,false,true]) {
+        view.readerVisible = visible; view.applySplit();
+        if(visible)assertCamera();
+    }
     const cached = view.result; await view.selectHeading(parent.id);
     assert.equal(view.result, cached, 'selection should reuse cached layout');
     view.fit(); assert.notEqual(live(), stable, 'explicit fit changes viewport');

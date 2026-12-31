@@ -68,6 +68,7 @@ export class SectionEditorController {
                 } }),
                 EditorView.updateListener.of(update => {
                     if (!update.docChanged) return;
+                    this.status.setAttribute('role', 'status');
                     this.status.textContent = t('尚未保存…');
                     this.timers.clear(this.timer);
                     this.timer = this.timers.set(() => { void this.flush(); }, 650);
@@ -88,7 +89,14 @@ export class SectionEditorController {
         this.view?.dispatch({ effects: this.readonlyAccess.reconfigure(EditorState.readOnly.of(!!reason)) });
         if (reason) { this.status.textContent = reason; this.status.setAttribute('role', 'alert'); }
     }
+    private invalid = false;
+    invalidate(reason: string): void {
+        this.invalid = true;
+        this.timers.clear(this.timer);
+        this.setReadOnly(reason);
+    }
     async flush(): Promise<boolean> {
+        if (this.invalid) return false;
         if (this.pending) return this.pending;
         this.timers.clear(this.timer);
         this.timer = undefined;
@@ -103,9 +111,11 @@ export class SectionEditorController {
             try {
                 await this.save(raw, cursor);
                 this.saved = this.raw;
+                this.status.setAttribute('role', 'status');
                 this.status.textContent = t('已保存 · 仅当前章节直属正文');
                 return true;
             } catch (error) {
+                this.status.setAttribute('role', 'alert');
                 this.status.textContent = t('草稿已保留：{message}', { message: error instanceof Error ? error.message : String(error) });
                 return false;
             } finally {

@@ -46,6 +46,7 @@ const host=new ObsidianDocumentHost(app);
 const leaf={app,setViewState:async state=>{await view.onClose();view.contentEl.remove();const organic=new OrganicMindMapView(leaf,undefined,()=>({animation:false,autoRefresh:false}),host);leaf.view=organic;await organic.onOpen();await organic.setState(state.state,{history:false});handoff=state;},detach(){}};
 const view=new ComposerView(leaf,store,()=> 'ink',el=>{el.dataset.cmmMaterial='paper';});
 (async()=>{await view.onOpen();await view.setState({targetFolder:'Projects'},{history:false});view.focusMap();window.composerTest={view,store,files,contents,
+openOrganic:async (text,name='Map-review')=>{const file=await app.vault.create('Projects/'+name+'.md',text);await leaf.setViewState({state:{file:file.path,writing:false}});return leaf.view;},
 // Production sets the appearance axes on the view container and resolves the background image
 // itself (see main.applyAppearance). The fixture mirrors that: a preset is hue only, and the
 // surface material is a separate attribute.

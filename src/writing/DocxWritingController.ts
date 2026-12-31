@@ -1,3 +1,4 @@
+import { EdgePan } from './EdgePan';
 import { App, Menu, Modal, Notice } from 'obsidian';
 import { t } from '../i18n';
 import { DocxEditor, DocxOperation } from '../formats/DocxEditor';
@@ -26,7 +27,7 @@ export class DocxWritingController {
     private abort = new AbortController();
     private timers: ReturnType<typeof windowTimers>;
     constructor(private app: App, readonly source: DocxEditor, private surface: SVGSVGElement,
-        editorPane: HTMLElement, private publish: (model: MindMapModel, selected: string) => void) {
+        editorPane: HTMLElement, private publish: (model: MindMapModel, selected: string) => void, pan?: (x: number, y: number) => void) {
         this.timers = windowTimers(() => surface.ownerDocument?.defaultView ?? window);
         this.heading = editorPane.createEl('h3');
         this.status = editorPane.createDiv({ cls: 'cmm-writing-editor-status' });
@@ -40,36 +41,51 @@ export class DocxWritingController {
         surface.addEventListener('dblclick', event => {
             if (!this.active) return;
             const id = (event.target as Element | null)?.closest('[data-node-id]')?.getAttribute('data-node-id');
-            if (id && id !== 'document') { event.preventDefault(); event.stopPropagation(); void this.rename(id); }
+            if (id && id !== 'document' && !(event.target as Element).closest('[role=button]')) { event.preventDefault(); event.stopPropagation(); void this.rename(id); }
         }, { signal: this.abort.signal, capture: true });
         surface.addEventListener('pointerdown', event => {
             if (!this.active || event.button !== 0) return;
             const id = (event.target as Element | null)?.closest('[data-node-id]')?.getAttribute('data-node-id');
             if (!id || id === 'document' || (event.target as Element).closest('[role="button"]')) return;
-            this.drag = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+            this.suppressClick = false; this.drag = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         }, { signal: this.abort.signal, capture: true });
-        surface.addEventListener('pointermove', event => {
+        const move = (event: PointerEvent) => {
             const drag = this.drag; if (!this.active || !drag || drag.pointer !== event.pointerId) return;
-            if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
-            drag.moved = true; event.preventDefault(); event.stopPropagation();
+            if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < (event.pointerType === 'touch' ? 10 : 5)) return;
+            if (!drag.moved) surface.setPointerCapture(event.pointerId);
+            drag.moved = true; event.preventDefault(); event.stopPropagation(); edge.track(event);
             const target = surface.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest('[data-node-id]');
             const id = target?.getAttribute('data-node-id');
             surface.querySelectorAll('.cmm-writing-drop-target').forEach(element => element.classList.remove('cmm-writing-drop-target'));
             drag.target = undefined;
-            if (!id || id === drag.id) return;
+            if (!target || !surface.contains(target) || !id || id === drag.id) return;
+            const lookup = new Map(this.model.nodes.map(n => [n.id, n.parentId]));
+            for (let parent = lookup.get(id); parent; parent = lookup.get(parent)) if (parent === drag.id) return;
             const rect = target!.getBoundingClientRect(), ratio = (event.clientY - rect.top) / rect.height;
             drag.target = id; drag.place = id === 'document' ? 'child' : ratio < .28 ? 'before' : ratio > .72 ? 'after' : 'child';
-            target!.classList.add('cmm-writing-drop-target');
-        }, { signal: this.abort.signal, capture: true });
+            target.classList.add('cmm-writing-drop-target');
+            target.setAttribute('data-drop-place', drag.place);
+        };
+        const edge = new EdgePan(surface, pan, move);
+        const cancel = () => {
+            edge.stop();
+            const pointer = this.drag?.pointer; this.drag = undefined;
+            if (pointer !== undefined && surface.hasPointerCapture(pointer)) surface.releasePointerCapture(pointer);
+            surface.querySelectorAll('[data-drop-place]').forEach(element => {
+                element.classList.remove('cmm-writing-drop-target'); element.removeAttribute('data-drop-place');
+            });
+        };
+        surface.addEventListener('pointermove', move, {signal: this.abort.signal, capture: true});
+        surface.addEventListener('pointercancel', cancel, {signal: this.abort.signal});
+        surface.addEventListener('lostpointercapture', cancel, {signal: this.abort.signal});
+        surface.ownerDocument.defaultView?.addEventListener('blur', cancel, {signal: this.abort.signal});
+        this.abort.signal.addEventListener('abort', cancel);
+        surface.addEventListener('keydown', e => { if (e.key === 'Escape' && this.drag) { e.stopPropagation(); cancel(); } }, {signal: this.abort.signal, capture: true});
         surface.addEventListener('pointerup', event => {
             const drag = this.drag; if (!drag || drag.pointer !== event.pointerId) return;
-            this.drag = undefined;
-            surface.querySelectorAll('.cmm-writing-drop-target').forEach(element => element.classList.remove('cmm-writing-drop-target'));
+            cancel();
             if (drag.moved) { this.suppressClick = true; event.preventDefault(); event.stopPropagation(); }
             if (drag.target && drag.place) void this.execute({ type: 'move', id: drag.id, target: drag.target, place: drag.place });
-        }, { signal: this.abort.signal, capture: true });
-        surface.addEventListener('pointercancel', () => { this.drag = undefined;
-            surface.querySelectorAll('.cmm-writing-drop-target').forEach(element => element.classList.remove('cmm-writing-drop-target'));
         }, { signal: this.abort.signal, capture: true });
         surface.addEventListener('click', event => {
             if (this.suppressClick) { this.suppressClick = false; event.preventDefault(); event.stopPropagation(); }
@@ -108,8 +124,16 @@ export class DocxWritingController {
         this.status.textContent = body.editable ? this.source.backupPath
             ? t('已保存 · 原件备份：{path}', { path: this.source.backupPath }) : t('仅当前章节直属纯文本正文') : t('此章节含复杂内容，正文只读');
     }
+    private invalid = false;
+    invalidate(): void {
+        this.invalid = true;
+        this.timers.clear(this.timer);
+        this.textarea.readOnly = true;
+    }
+    get unsavedText(): string | undefined { return this.textarea.value !== this.saved ? this.textarea.value : undefined; }
     async flush(): Promise<boolean> {
         this.timers.clear(this.timer); this.timer = undefined;
+        if (this.invalid) return false;
         if (this.busy || this.textarea.value === this.saved || this.textarea.readOnly) return !this.busy;
         this.busy = true; this.textarea.readOnly = true;
         try {
@@ -119,6 +143,7 @@ export class DocxWritingController {
             this.saved = this.textarea.value; this.publish(model, this.selected);
             this.status.textContent = t('已保存 · 原件备份：{path}', { path: this.source.backupPath ?? '' }); return true;
         } catch (error) {
+            this.status.setAttribute('role', 'alert');
             this.status.textContent = t('草稿已保留：{message}', { message: error instanceof Error ? error.message : String(error) });
             return false;
         } finally { this.busy = false; this.textarea.readOnly = !this.source.body(this.selected).editable; }
@@ -213,7 +238,7 @@ export class DocxWritingController {
     }
     async close(): Promise<boolean> {
         const saved = await this.flush();
-        if (!saved) { showDraftRecovery(this.app, this.heading.textContent ?? 'DOCX', this.textarea.value); return false; }
+        if (!saved && this.unsavedText !== undefined) { showDraftRecovery(this.app, this.heading.textContent ?? 'DOCX', this.textarea.value); return false; }
         this.abort.abort(); this.textarea.remove(); this.heading.remove(); this.status.remove(); return true;
     }
 }

@@ -119,7 +119,7 @@ const rects = svg => svg.match(/<rect[^>]*>/g) ?? [];
     }
 }
 
-// 6. A caller-supplied surface overrides the baseline, which is how Composer flattens Sketch cards.
+// 6. A caller-supplied surface overrides the baseline.
 {
     const flat = { ...DEFAULT_SURFACE, cardFill: 'none', rootFill: 'none', cardStroke: 'none', rootStroke: 'none', cardStrokeWidth: 0, rootStrokeWidth: 0 };
     const { svg } = paint({ surface: flat });
@@ -142,7 +142,7 @@ const rects = svg => svg.match(/<rect[^>]*>/g) ?? [];
         const body = rule.slice(brace + 1);
         if (!/\.cmm-organic-hitbox\b/.test(selector)) continue;
         // A rule scoped to a state, a depth, or a non-default surface is allowed to restyle cards.
-        if (/:hover|:focus|is-selected|is-multiselected|is-editing|is-reading|is-current-match|is-match|is-drop|is-sketch|is-idea|is-root|is-touch|writing-drop|data-cmm-depth/.test(selector)) continue;
+        if (/:hover|:focus|is-selected|is-multiselected|is-editing|is-reading|is-current-match|is-match|is-drop|is-idea|is-root|is-touch|writing-drop|data-cmm-depth/.test(selector)) continue;
         const declared = [...body.matchAll(/(?:^|;)\s*(fill|stroke)\s*:/g)].map(m => m[1]);
         if (declared.length) offenders.push(`${selector} declares ${declared.join('/')}`);
     }

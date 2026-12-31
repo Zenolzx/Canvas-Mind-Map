@@ -3,7 +3,7 @@ const {chromium}=require('./lib/browser.cjs').requireTooling('Product navigation
 (async()=>{const browser=await chromium.connectOverCDP('http://127.0.0.1:9237');try{
  const page=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('index.html'));
  assert.equal(await page.evaluate(()=>app.vault.adapter.getBasePath()),path.resolve('tmp/obsidian-writing-live'));
- const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const errors=[];page.on('pageerror',error=>errors.push(error.stack ?? error.message));
  const report=await page.evaluate(async()=>{
   const plugin=app.plugins.plugins['canvas-mind-map'];
   const source=Array.from({length:56},(_,i)=>`## 第 ${String(i+1).padStart(2,'0')} 节\n\n正文 ${i+1}。唯一术语 needle-${i+1}。\n\n`+'内容用于验证阅读位置与可读字号。\n\n'.repeat(10)).join('');
@@ -31,6 +31,10 @@ const {chromium}=require('./lib/browser.cjs').requireTooling('Product navigation
   }
   return {chapters:56,outlineGroups:5,nextSection:25,fullText:true};
  });
+ const map=page.locator('[data-product-review] .cmm-organic-surface');
+ assert.equal(await map.evaluate(el=>getComputedStyle(el).getPropertyValue('--no-tooltip').trim()),'true');
+ await map.locator('[role=link]').first().hover();
+ await page.waitForTimeout(450);
  await page.getByRole('button',{name:/^(导出|Export)$/}).click();
  const scope=page.getByRole('combobox',{name:/导出范围|Export scope/});
  await scope.selectOption('all');assert.match(await page.locator('.cmm-export-dialog [role=status]').textContent(),/57/);

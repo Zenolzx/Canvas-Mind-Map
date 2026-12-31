@@ -1,3 +1,4 @@
+import { EdgePan } from './EdgePan';
 import { App, Menu, Notice } from 'obsidian';
 import { t } from '../i18n';
 import { DOCUMENT_INTRODUCTION, DOCUMENT_ROOT, DocumentChangeCoordinator, DocumentCommitAdapter,
@@ -6,7 +7,9 @@ import { SectionEditorController } from './SectionEditorController';
 import { chooseDeletion, showDraftRecovery, confirmDiscardDraft } from './WritingDialogs';
 
 export interface WritingHooks {
+    pan?(x: number, y: number): void;
     publish(document: DocumentStructure, selected: string, structureChanged: boolean): void;
+    remap?(ids: Map<string, string>, lost: boolean): void;
     snapshot(): StructureViewSnapshot;
     restore(snapshot: StructureViewSnapshot): void;
     focus(id: string): void;
@@ -15,6 +18,43 @@ export interface WritingHooks {
 }
 export function countWritingWords(text: string): number {
     return (text.match(/[\u3400-\u9fff]|[\p{L}\p{N}]+/gu) ?? []).length;
+}
+
+// Translate presentation state only. Never reuse stale IDs for document transactions.
+function matchRefreshedSections(before: DocumentStructure, after: DocumentStructure): Map<string, string> {
+    const ids = new Map([[DOCUMENT_ROOT, DOCUMENT_ROOT]]);
+    const old = before.order.map(id => before.sections.get(id)!);
+    const fresh = after.order.map(id => after.sections.get(id)!);
+    const changes = old.filter((s, i) => s.headingText !== fresh[i]?.headingText);
+    const change = changes[0], replacement = change && fresh[old.indexOf(change)];
+    if (old.length === fresh.length && (before.text === after.text ||
+        (changes.length === 1 && change && replacement && change.headingLevel === replacement.headingLevel &&
+        before.text.slice(0, change.title.start) === after.text.slice(0, replacement.title.start) &&
+        before.text.slice(change.title.end) === after.text.slice(replacement.title.end)))) {
+        old.forEach((s, i) => ids.set(s.id, fresh[i]!.id));
+        return ids;
+    }
+    const used = new Set<string>();
+    const match = (key: (doc: DocumentStructure, section: typeof old[number]) => string) => {
+        const index = (doc: DocumentStructure, sections: typeof old) => {
+            const unique = new Map<string, string | null>();
+            for (const section of sections) {
+                const value = key(doc, section);
+                if (value) unique.set(value, unique.has(value) ? null : section.id);
+            }
+            return unique;
+        };
+        const targets = index(after, fresh);
+        for (const [value, id] of index(before, old)) {
+            const target = targets.get(value);
+            if (id && target && !ids.has(id) && !used.has(target)) {
+                ids.set(id, target); used.add(target);
+            }
+        }
+    };
+    match((doc, s) => doc.text.slice(s.body.start, s.body.end).trim());
+    match((_, s) => JSON.stringify([s.headingLevel, s.headingText]));
+    return ids;
 }
 
 /** UI intentions only; all source mutations go through the document coordinator. */
@@ -27,6 +67,7 @@ export class MindMapWritingController {
     private draft?: { kind: 'rename' | 'sibling' | 'child'; id: string };
     private drag?: { id: string; pointer: number; x: number; y: number; active: boolean; operation?: StructureOperation };
     private abort = new AbortController();
+    private edge: EdgePan;
     private preview: HTMLElement;
     private dropZones: HTMLElement;
     private validatedDrop?: { key: string; error?: string };
@@ -38,13 +79,14 @@ export class MindMapWritingController {
         this.coordinator = new DocumentChangeCoordinator(new DocumentStructureParser().parse(text, { sourcePath: path }), adapter);
         this.editor = new SectionEditorController(editorParent, (raw, cursor) => this.saveBody(raw, cursor), () => { void this.history('undo'); },
             link => { void this.app.workspace.openLinkText(link, this.document.sourcePath, false); }, () => this.surface.focus());
+        this.edge = new EdgePan(surface, hooks.pan, event => this.dragMove(event));
         this.preview = overlay.createDiv({ cls: 'cmm-writing-drop-preview' }); this.preview.hidden = true;
         this.dropZones = overlay.createDiv({ cls: 'cmm-writing-drop-zones' }); this.dropZones.hidden = true;
         for (const label of ['Before', 'Make child', 'After']) this.dropZones.createDiv({ text: label });
         const options = { signal: this.abort.signal, capture: true };
         surface.addEventListener('keydown', event => this.key(event), options);
         surface.addEventListener('dblclick', event => {
-            if (!this.active) return;
+            if (!this.active || (event.target as Element).closest('[role=button]')) return;
             const id = this.node(event.target); if (!id) return;
             event.preventDefault(); event.stopPropagation(); void this.inline('rename', id);
         }, options);
@@ -53,6 +95,7 @@ export class MindMapWritingController {
             const id = this.node(event.target);
             if (!id || id === DOCUMENT_ROOT || event.button !== 0 || (event.target as Element).closest('[role="button"]')) return;
             if (this.editor.dirty || this.busy || this.input) return;
+            this.suppressClick = false;
             this.drag = { id, pointer: event.pointerId, x: event.clientX, y: event.clientY, active: false };
             event.stopPropagation();
         }, options);
@@ -65,6 +108,8 @@ export class MindMapWritingController {
             }
             this.cancelDrag();
         }, options);
+        surface.ownerDocument.defaultView?.addEventListener('blur', () => this.cancelDrag(), { signal: this.abort.signal });
+        surface.addEventListener('lostpointercapture', () => this.cancelDrag(), options);
         surface.addEventListener('pointercancel', () => this.cancelDrag(), options);
         surface.addEventListener('click', event => {
             if (this.suppressClick) { event.preventDefault(); event.stopPropagation(); this.suppressClick = false; }
@@ -81,7 +126,7 @@ export class MindMapWritingController {
     private bindEditor(offset = 0): void {
         const section = this.document.sections.get(this.selected);
         const range = section?.body ?? this.document.introduction;
-        this.editor.load(section ? `${'#'.repeat(section.headingLevel)} ${section.headingText}` : 'Document introduction',
+        this.editor.load(section ? `${'#'.repeat(section.headingLevel)} ${section.headingText}` : t('文档引言'),
             this.document.text.slice(range.start, range.end), this.document.defaultEol, offset, this.readOnlyReason());
     }
     private readOnlyReason(): string {
@@ -90,20 +135,20 @@ export class MindMapWritingController {
         const line = this.document.text.slice(0, diagnostic.range.start).split(/\r\n|\r|\n/).length;
         return t('只读 · 第 {line} 行：{message}。请在原文中修复后刷新。', { line, message: diagnostic.message });
     }
-    async select(id: string): Promise<void> {
+    async select(id: string, searchCurrent?: () => boolean): Promise<void> {
         if (this.busy || this.input || !await this.editor.flush()) return;
-        if (this.busy || this.input) return;
+        if (this.busy || this.input || (searchCurrent && !searchCurrent())) return;
         if (id !== DOCUMENT_ROOT && !this.document.sections.has(id)) return;
         if (id !== this.selected) { this.selected = id; this.bindEditor(); }
-        this.emit(false); this.hooks.changed(); this.surface.focus();
+        this.emit(false); this.hooks.changed(); if (!searchCurrent) this.surface.focus();
     }
     async execute(operation: StructureOperation): Promise<boolean> {
-        if (this.busy || !await this.editor.flush()) return false;
-        if (this.busy) return false;
+        if (this.invalid || this.busy || !await this.editor.flush()) return false;
+        if (this.invalid || this.busy) return false;
         this.busy = true;
         try {
             const transaction = this.coordinator.prepare(operation);
-            const before = this.hooks.snapshot();
+            const before = { ...this.hooks.snapshot(), selectedNode: operation.nodeId };
             const next = transaction.selection.nodeId ?? DOCUMENT_ROOT;
             await this.coordinator.commit(transaction, before, { ...before, selectedNode: next });
             this.selected = next; this.emit(transaction.changeKind === 'structure'); this.bindEditor(transaction.selection.bodyOffset);
@@ -129,7 +174,7 @@ export class MindMapWritingController {
     }
     async history(direction: 'undo' | 'redo'): Promise<void> {
         if (this.busy || !await this.editor.flush()) return;
-        if (this.busy) return;
+        if (this.invalid || this.busy) return;
         this.busy = true;
         try {
             const result = await this.coordinator[direction]();
@@ -163,11 +208,13 @@ export class MindMapWritingController {
         this.busy = true;
         this.editor.setReadOnly(t('正在刷新，请稍候…'));
         try {
-            const old = this.document.sections.get(this.selected);
+            const before = this.document;
             await this.coordinator.refresh();
-            const candidates = [...this.document.sections.values()].filter(s => s.headingText === old?.headingText && s.headingLevel === old?.headingLevel);
-            this.selected = candidates.length === 1 ? (candidates[0]?.id ?? DOCUMENT_ROOT) : DOCUMENT_ROOT;
-            this.emit(); this.bindEditor(); return true;
+            const ids = matchRefreshedSections(before, this.document);
+            const next = ids.get(this.selected);
+            this.selected = next ?? DOCUMENT_ROOT;
+            this.hooks.remap?.(ids, !next);
+            this.emit(); this.bindEditor(); this.hooks.changed(); return true;
         } catch (error) { this.report(error); return false; }
         finally { this.busy = false; this.editor.setReadOnly(this.readOnlyReason()); }
     }
@@ -182,9 +229,9 @@ export class MindMapWritingController {
         const input = this.overlay.createEl('input', { cls: 'cmm-writing-inline', attr: { 'aria-label': kind === 'rename' ? t('重命名标题') : t('新标题') } });
         this.input = input;
         input.value = kind === 'rename' ? this.document.sections.get(id)?.headingText ?? '' : '';
-        input.placeholder = t('输入标题');
-        input.setCssStyles({ left: `${Math.max(8, Math.min((rect?.left ?? parent.left + 20) - parent.left, parent.width - 250))}px` });
-        input.setCssStyles({ top: `${Math.max(8, (rect?.top ?? parent.top + 30) - parent.top + (kind === 'rename' ? 0 : 36))}px` });
+        input.placeholder = kind === 'rename' ? t('输入标题') : t('输入标题 · Enter 继续添加，Esc 结束');
+        input.setCssStyles({ left: `${Math.max(8, Math.min((rect?.left ?? parent.left + 20) - parent.left, parent.width - 308))}px` });
+        input.setCssStyles({ top: `${Math.max(8, Math.min(parent.height - 44, (rect?.top ?? parent.top + 30) - parent.top + (kind === 'rename' ? 0 : 36)))}px` });
         input.onkeydown = event => {
             event.stopPropagation();
             if (event.isComposing) return;
@@ -263,11 +310,12 @@ export class MindMapWritingController {
     private dragMove(event: PointerEvent): void {
         if (!this.active) return;
         const drag = this.drag; if (!drag || drag.pointer !== event.pointerId) return;
-        if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
-        drag.active = true; this.suppressClick = true;
+        if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < (event.pointerType === 'touch' ? 10 : 5)) return;
+        if (!drag.active) this.surface.querySelector('[data-node-id="' + CSS.escape(drag.id) + '"]')?.classList.add('is-drag-source');
+        drag.active = true; this.suppressClick = true; this.edge.track(event);
         this.surface.setPointerCapture(event.pointerId); event.preventDefault(); event.stopPropagation();
         const target = this.surface.ownerDocument.elementFromPoint(event.clientX, event.clientY)?.closest('[data-node-id]');
-        const id = target?.getAttribute('data-node-id');
+        const id = target && this.surface.contains(target) ? target.getAttribute('data-node-id') : null;
         drag.operation = undefined; this.preview.hidden = false;
         this.preview.setCssStyles({ left: `${event.clientX - this.overlay.getBoundingClientRect().left + 12}px` });
         this.preview.setCssStyles({ top: `${event.clientY - this.overlay.getBoundingClientRect().top + 12}px` });
@@ -296,9 +344,17 @@ export class MindMapWritingController {
         } else this.preview.textContent = `不可放置：${this.validatedDrop.error}`;
     }
     private cancelDrag(): void {
+        this.edge.stop();
+        this.surface.querySelector('.is-drag-source')?.classList.remove('is-drag-source');
         if (this.drag && this.surface.hasPointerCapture(this.drag.pointer)) this.surface.releasePointerCapture(this.drag.pointer);
         this.drag = undefined; this.preview.hidden = true; this.dropZones.hidden = true; this.validatedDrop = undefined;
         this.surface.querySelectorAll('.cmm-writing-drop-target').forEach(el => el.classList.remove('cmm-writing-drop-target'));
+    }
+    private invalid = false;
+    invalidate(reason: string): void {
+        this.invalid = true;
+        this.cancelDrag();
+        this.editor.invalidate(reason);
     }
     async close(): Promise<void> {
         const saved = await this.editor.flush();

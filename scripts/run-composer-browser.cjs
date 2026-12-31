@@ -12,7 +12,7 @@ const {chromium}=requireTooling('Composer browser');
   assert.equal(await page.locator('.cmm-composer-body').isVisible(),false);
   assert.equal(await page.locator('.cmm-composer-unsorted').isVisible(),false);
   assert.equal(await page.locator('.cmm-composer-search').isVisible(),false);
-  assert.equal(await page.getByRole('group',{name:'Workspace mode'}).getByRole('button').count(),3);
+  assert.equal(await page.getByRole('group',{name:'Workspace mode'}).getByRole('button').count(),2);
   assert.equal(await page.getByRole('button',{name:'Workspace appearance',exact:true}).isVisible(),true);
   await page.keyboard.press('Control+Enter');assert.equal(await page.locator('.cmm-composer-body').isVisible(),true);
   await page.getByRole('button',{name:'Pin',exact:true}).click();assert.equal((await state()).panel,'show');

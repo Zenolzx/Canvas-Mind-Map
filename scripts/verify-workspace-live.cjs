@@ -35,7 +35,7 @@ const { chromium } = requireTooling('Obsidian workspace design');
     background:style.backgroundImage,header:root.querySelector('.cmm-composer-toolbar').getBoundingClientRect().height,
     modes:root.querySelectorAll('.cmm-workspace-modes button').length,width:root.clientWidth,height:root.clientHeight};
   },expected);
-  assert.equal(report.modes,3); assert.equal(report.appearance,'ink'); assert.equal(report.material,'paper');
+  assert.equal(report.modes,2); assert.equal(report.appearance,'ink'); assert.equal(report.material,'paper');
   assert.ok(report.background.includes('radial-gradient'),'host must show the material atmosphere');
   assert.ok(report.height > 300); assert.ok(report.header >= 48 && report.header <= 100);
   fs.mkdirSync('tmp/workspace-design',{recursive:true});

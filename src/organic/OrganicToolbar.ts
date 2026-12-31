@@ -5,6 +5,7 @@ import type { OrganicLayoutStyle } from './OrganicViewState';
 export interface OrganicToolbarActions {
     appearance?: () => void;
     search(query: string, scope?: 'title' | 'all'): void; next(delta: number): void; clearSearch(): void;
+
     outline?(): void; autoFit?(): boolean; toggleAutoFit?(): void;
     selectResult?(id: string): void;
     focus(): void; refresh(): void; fit(): void; zoom(factor: number): void;
@@ -17,6 +18,7 @@ export class OrganicToolbar {
     private searchRow: HTMLElement;
     private input: HTMLInputElement;
     private count: HTMLElement;
+    private outlineButton?: HTMLButtonElement;
     private focusButton: HTMLButtonElement;
     private currentLayout: OrganicLayoutStyle = 'organic-radial';
     private results: HTMLElement;
@@ -36,6 +38,10 @@ export class OrganicToolbar {
             setIcon(b, icon); b.addEventListener('click', action); return b;
         };
         button(navigation, t('搜索标题'), () => this.openSearch(), 'search');
+        if (actions.outline) {
+            this.outlineButton = button(navigation, t('大纲'), actions.outline);
+            this.outlineButton.title = t('切换脑图与大纲');
+        }
         this.focusButton = button(navigation, t('聚焦当前分支'), actions.focus);
         button(navigation, t('视图'), () => {
             const menu = new Menu();
@@ -88,7 +94,8 @@ export class OrganicToolbar {
             button.onclick = () => this.actions.selectResult?.(item.id);
         }
     }
-    update(index: number, total: number, focus: boolean, layout: OrganicLayoutStyle): void {
+    update(index: number, total: number, focus: boolean, layout: OrganicLayoutStyle, outline = false): void {
+        this.outlineButton?.setAttribute('aria-pressed', String(outline));
         this.currentLayout = layout;
         this.count.textContent = total ? `${index + 1} / ${total}` : this.input.value ? t('没有搜索结果') : '';
         this.focusButton.textContent = t(focus ? '退出聚焦' : '聚焦当前分支');

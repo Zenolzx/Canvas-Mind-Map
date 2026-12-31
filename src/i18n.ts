@@ -2,6 +2,16 @@ import { COMPOSER_ZH } from './composer/ComposerStrings';
 export type LanguageSetting = 'auto' | 'en' | 'zh-CN';
 
 const EN: Record<string, string> = {
+    '无法确认原章节，请搜索并重新选择。': 'Could not identify the previous section. Search and select it again.',
+    '保留折叠箭头（静态）': 'Include fold arrows (static)',
+    '文档引言': 'Document introduction', '切换脑图与大纲': 'Toggle map and outline',
+    '输入标题 · Enter 继续添加，Esc 结束': 'Title · Enter adds another, Esc finishes',
+    '源文件已移除，写入已停止。请从回收站恢复到原路径。': 'Source removed. Writing stopped. Restore the file to its original path from the trash.',
+    '打开恢复的文件': 'Open restored file', '复制未保存正文': 'Copy unsaved text',
+    '已复制': 'Copied', '复制失败，请手动复制': 'Copy failed. Select and copy manually.',
+    '本节内容': 'In this section',
+    '{count} 个子章节': '{count} subsections', '阅读正文': 'Read section', '整篇文档': 'Whole document',
+
     '显示密度': 'Display density',
     '密度：舒适': 'Density: comfortable', '密度：紧凑': 'Density: compact',
     '总览文字较小，可切换阅读': 'Small overview text. Switch to reading.', '阅读当前节点': 'Read current node',
@@ -101,7 +111,7 @@ const EN: Record<string, string> = {
     '应用分支样式（保留自定义）': 'Apply branch appearance (keep customizations)',
     '已应用分支样式，保留自定义颜色和尺寸。': 'Branch appearance applied. Custom colors and sizes preserved.',
     '刷新': 'Refresh', '适应窗口': 'Fit to view', '请选择 Markdown 笔记': 'Choose a Markdown note',
-    '标题节点': 'heading nodes', '点击标题跳转，拖动空白平移': 'Click headings to open source; drag background to pan',
+    '标题节点': 'heading nodes', '单击选中，双击阅读，拖动空白平移': 'Click to select · Double-click to read · Drag to pan',
     '无法读取原笔记，请确认文件仍然存在。': 'Cannot read the source note. Check that the file still exists.',
     '原笔记已修改，请先刷新导图再跳转。': 'The source note has changed. Refresh the mind map before navigating.',
     '自动': 'Automatic', '英语': 'English', '简体中文': 'Simplified Chinese',

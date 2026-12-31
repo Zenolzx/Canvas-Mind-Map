@@ -2,6 +2,7 @@ import type { OrganicLayoutResult } from './OrganicLayoutEngine';
 import { DEFAULT_SURFACE, OrganicMindMapRenderer, svgElement, type OrganicSurfaceStyle } from './OrganicMindMapRenderer';
 
 export interface OrganicPresentation {
+    showFoldMarkers?: boolean;
     background: string; foreground: string; border: string; rootBackground: string;
     accent: string; highlight: string; fontFamily: string;
     /** Screen presentation also paints child cards and branch strokes; exports must match. */
@@ -54,7 +55,7 @@ export class OrganicExportService {
         // The surface carries the same geometry the screen uses, so a card's radius, fill and
         // border are already correct as attributes and must not be re-derived here.
         renderer.render(scene, result, { ...state, navigate: () => {}, toggle: () => {}, toggleLabel: () => '',
-            duration: 0, surface: presentation.surface ?? DEFAULT_SURFACE });
+            duration: 0, showFoldMarkers: presentation.showFoldMarkers ?? false, surface: presentation.surface ?? DEFAULT_SURFACE });
         const resolve = presentation.resolve ?? ((declaration: string) => declaration);
         // Walk the tree rather than query: the substitution must not depend on what subset of
         // selectors the DOM surface in use happens to support.
@@ -79,7 +80,7 @@ export class OrganicExportService {
             if (active) { rect.setAttribute('stroke', presentation.accent); rect.setAttribute('stroke-width', '1.6'); }
         }
         for (const el of Array.from(scene.querySelectorAll('[tabindex], [role]'))) {
-            el.removeAttribute('tabindex'); el.removeAttribute('role');
+            el.removeAttribute('tabindex'); el.removeAttribute('role'); el.removeAttribute('aria-expanded'); el.removeAttribute('aria-label');
         }
         renderer.close();
         return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);

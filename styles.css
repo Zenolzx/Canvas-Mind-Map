@@ -178,7 +178,7 @@
 .cmm-organic-surface { flex: 1; width: 100%; min-height: 0; touch-action: none; cursor: grab; }
 .cmm-organic-surface:active { cursor: grabbing; }
 /* Fill, stroke and radius come from the renderer as presentation attributes (see
-   OrganicSurfaceStyle). Composer and Sketch override them where their surface differs. */
+   OrganicSurfaceStyle). Composer overrides them where their surface differs. */
 .cmm-organic-node [role="link"], .cmm-organic-toggle { cursor: pointer; outline: none; }
 .cmm-organic-node.is-root [role="link"]:hover .cmm-organic-hitbox,
 .cmm-organic-node.is-root [role="link"]:focus-visible .cmm-organic-hitbox { stroke: var(--cmm-accent, var(--text-faint)); }
@@ -334,7 +334,7 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 .cmm-composer.is-dragging { user-select: none; cursor: grabbing; }
 @media (prefers-reduced-motion: no-preference) {
  .cmm-composer button, .cmm-composer .cmm-organic-hitbox { transition: background-color 150ms ease-out, fill 150ms ease-out, stroke 150ms ease-out; }
- .cmm-composer-node-add { transition: opacity 150ms ease-out; }
+ .cmm-composer-node-add { transition: opacity 120ms ease-out 80ms; }
 }
 @keyframes cmm-composer-surface { from { opacity: 0; } to { opacity: 1; } }
 
@@ -409,44 +409,7 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
     background: var(--cmm-accent); color: var(--cmm-paper-raised);
 }
 .cmm-composer .cmm-organic-branches path { stroke-dasharray: 1 0; }
-/* Composer sketch paper and its objects stay scoped to this view. */
 .cmm-composer .cmm-composer-mode[aria-pressed="true"] { color: var(--text-normal); background: var(--background-modifier-hover); }
-.cmm-composer-sketch-tools { position: absolute; z-index: 3; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border: 1px solid var(--cmm-rule, var(--background-modifier-border)); border-radius: var(--cmm-radius-l); background: var(--cmm-paper-raised, var(--background-primary)); box-shadow: 0 4px 18px rgba(37, 54, 50, .08); }
-.cmm-composer-sketch-tools[hidden], .cmm-composer-toolbar button[hidden] { display: none; }
-.cmm-composer .cmm-composer-sketch-tools button { font-size: var(--cmm-font-s); padding: 6px 9px; white-space: nowrap; border: 0; border-radius: var(--cmm-radius-s); box-shadow: none; background: transparent; color: var(--cmm-muted); }
-.cmm-composer .cmm-composer-sketch-tools button:hover { background: var(--background-modifier-hover); color: var(--cmm-ink); }
-.cmm-composer-sketch-tools button[aria-pressed="true"] { background: var(--cmm-accent-soft, var(--background-modifier-hover)); color: var(--cmm-ink, var(--text-normal)); box-shadow: inset 0 0 0 1px var(--cmm-accent, var(--interactive-accent)); }
-.cmm-composer.is-sketch .cmm-organic-branches path { stroke-width: 1.5px; stroke-linecap: round; opacity: .78; }
-/* Sketch flattens its cards through the renderer's surface style, so there is no fill or
-   stroke rule per depth here; only the selection state is layered on top. */
-.cmm-composer.is-sketch .cmm-organic-node.is-selected .cmm-organic-hitbox { stroke: var(--interactive-accent); stroke-width: 1.4px; }
-.cmm-composer.is-sketch .cmm-organic-node [role="link"] text { font-family: var(--font-text); letter-spacing: .005em; }
-.cmm-composer.is-sketch .cmm-sketch-outline { fill: var(--cmm-paper-raised, var(--background-primary)); stroke: var(--cmm-sketch-branch, var(--cmm-branch)); stroke-width: 1.35px; stroke-linecap: round; pointer-events: none; opacity: .92; }
-.cmm-composer.is-sketch .cmm-organic-node.is-root .cmm-sketch-outline { fill: var(--cmm-accent-soft, rgba(115, 156, 145, .12)); stroke-width: 1.9px; }
-.cmm-composer.is-sketch .cmm-sketch-underline { fill: none; stroke: var(--cmm-sketch-branch, var(--cmm-branch)); stroke-width: 1.1px; opacity: .68; pointer-events: none; }
-.cmm-composer .cmm-sketch-link { fill: none; stroke: var(--cmm-branch, var(--text-muted)); stroke-width: 1.65px; stroke-linecap: round; cursor: pointer; pointer-events: stroke; opacity: .78; }
-.cmm-composer .cmm-sketch-link.is-selected { stroke: var(--interactive-accent); stroke-width: 3px; }
-.cmm-composer .cmm-sketch-note { cursor: grab; }
-.cmm-composer .cmm-sketch-note-paper { fill: var(--cmm-note-paper, var(--cmm-paper-raised, var(--background-primary))); stroke: var(--cmm-rule, var(--background-modifier-border)); stroke-width: 1px; }
-.cmm-composer .cmm-sketch-note-accent { fill: none; stroke: var(--cmm-accent, var(--interactive-accent)); stroke-width: 2px; opacity: .6; pointer-events: none; }
-.cmm-composer .cmm-sketch-note.is-selected .cmm-sketch-note-paper { stroke: var(--cmm-accent, var(--interactive-accent)); stroke-width: 2px; }
-.theme-dark .cmm-composer .cmm-sketch-note { --cmm-note-paper: var(--cmm-paper-raised) !important; }
-.cmm-composer .cmm-sketch-note text { fill: var(--cmm-ink); font-size: var(--cmm-font-l); font-weight: 600; pointer-events: none; }
-.cmm-composer .cmm-sketch-note .cmm-sketch-note-preview { fill: var(--cmm-muted); font-size: var(--cmm-font-xs); font-weight: 400; }
-.cmm-composer .cmm-sketch-annotation { fill: none; stroke: var(--cmm-branch, var(--text-muted)); stroke-width: 1.8px; stroke-linecap: round; cursor: pointer; }
-.cmm-composer .cmm-sketch-annotation .cmm-sketch-mark { fill: none; pointer-events: none; }
-.cmm-composer .cmm-sketch-annotation .cmm-sketch-mark-hit { fill: none; stroke: transparent; stroke-width: 14px; pointer-events: stroke; }
-.cmm-composer .cmm-sketch-annotation.is-selected .cmm-sketch-mark { stroke: var(--interactive-accent); }
-.cmm-composer .cmm-sketch-annotation.is-highlight .cmm-sketch-mark { stroke: var(--cmm-highlight-mark); stroke-width: 9px; opacity: .38; }
-.theme-dark .cmm-composer .cmm-sketch-annotation.is-highlight .cmm-sketch-mark { stroke: var(--cmm-highlight-mark-dark); opacity: .3; }
-.cmm-composer .cmm-sketch-annotation.is-ellipse .cmm-sketch-mark { stroke: var(--cmm-sketch-ellipse); opacity: .85; stroke-width: 1.65px; }
-.cmm-composer .cmm-sketch-annotation.is-text { stroke: none; }
-.cmm-composer .cmm-sketch-caption-paper { fill: var(--cmm-paper-raised, var(--background-primary)); fill-opacity: .93; stroke: var(--cmm-rule, var(--background-modifier-border)); stroke-width: .8px; }
-.cmm-composer .cmm-sketch-caption { fill: var(--cmm-ink); font-size: var(--cmm-font-m); font-family: var(--font-text); }
-.cmm-composer .cmm-sketch-arrow-tip { fill: none; stroke: var(--cmm-branch, var(--text-muted)); stroke-width: 1.8px; pointer-events: none; }
-.cmm-composer .cmm-sketch-handle { fill: var(--cmm-paper-raised, var(--background-primary)); stroke: var(--interactive-accent); stroke-width: 1.3px; cursor: move; pointer-events: all; }
-.cmm-composer .cmm-sketch-preview { opacity: .6; pointer-events: none; }
-.cmm-composer .cmm-sketch-preview .cmm-sketch-mark { stroke-dasharray: 4 3; }
 /* Child cards take their fill from --cmm-node-fill; the hover tint is declared once, above. */
 .cmm-composer .cmm-organic-node.is-selected .cmm-organic-hitbox,
 .cmm-composer .cmm-organic-node.is-multiselected .cmm-organic-hitbox,
@@ -485,10 +448,10 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 
    Two orthogonal axes: `palette` (hue, from --cmm-appearance) and `surfaceMaterial`
    (structure, from --cmm-material). A preset never implies a texture. Elevation is
-   reserved for floating chrome — the map itself is flat ink on paper, which is what
+   reserved for floating chrome —the map itself is flat ink on paper, which is what
    makes the screen and the stylesheet-free export agree by construction.
 
-   `--cmm-branch-1` … `--cmm-branch-8` mirror BRANCH_PALETTE_LIGHT/DARK in
+   `--cmm-branch-1` —`--cmm-branch-8` mirror BRANCH_PALETTE_LIGHT/DARK in
    src/design/palette.ts; scripts/verify-design-tokens.cjs keeps the two in step.
    ========================================================================= */
 
@@ -498,7 +461,7 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 .cmm-themed-canvas[data-cmm-appearance] {
     --cmm-texture-size: 28px;
     --cmm-atmosphere: radial-gradient(ellipse 85% 80% at -15% -30%, color-mix(in srgb, var(--cmm-accent) 22%, transparent), transparent 80%), linear-gradient(125deg, transparent 55%, color-mix(in srgb, var(--cmm-branch-2) 7%, transparent));
-    --cmm-contours: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1400' height='1000' viewBox='0 0 1400 1000'%3E%3Cg fill='none' stroke='%235f8c86' stroke-width='1' opacity='.16'%3E%3Cpath d='M-200 200Q150 -70 370 -80M-180 220Q160 -40 400 -60M-160 240Q170 -10 430 -40M-140 260Q180 20 460 -20M-120 280Q190 50 490 0M-100 300Q200 80 520 20M1100 1050Q1050 740 1470 650M1070 1050Q1020 710 1470 620M1040 1050Q990 680 1470 590M1010 1050Q960 650 1470 560M980 1050Q930 620 1470 530'/%3E%3C/g%3E%3C/svg%3E");
+    --cmm-contours: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1400' height='1000' viewBox='0 0 1400 1000'%3E%3Cg fill='none' stroke='%235f8c86' stroke-width='1' opacity='.085'%3E%3Cpath d='M-200 200Q150 -70 370 -80M-180 220Q160 -40 400 -60M-160 240Q170 -10 430 -40M-140 260Q180 20 460 -20M-120 280Q190 50 490 0M-100 300Q200 80 520 20M1100 1050Q1050 740 1470 650M1070 1050Q1020 710 1470 620M1040 1050Q990 680 1470 590M1010 1050Q960 650 1470 560M980 1050Q930 620 1470 530'/%3E%3C/g%3E%3C/svg%3E");
     --cmm-texture-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.075'/%3E%3C/svg%3E");
     --cmm-font-2xs: 10px;
     --cmm-font-xs: 11px;
@@ -513,7 +476,6 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
     /* Sketch marks are the only decorative colour left, and they are annotated content. */
     --cmm-highlight-mark: #e4c967;
     --cmm-highlight-mark-dark: #baa45b;
-    --cmm-sketch-ellipse: #c78478;
 }
 .cmm-organic-view[data-cmm-typeface="serif"],
 .cmm-composer[data-cmm-typeface="serif"],
@@ -596,8 +558,8 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 .cmm-composer[data-cmm-material="grid"],
 .cmm-themed-canvas[data-cmm-material="grid"] .canvas-wrapper {
     background-image:
-        linear-gradient(to right, var(--cmm-texture) 1px, transparent 1px),
-        linear-gradient(to bottom, var(--cmm-texture) 1px, transparent 1px), var(--cmm-contours), var(--cmm-atmosphere);
+        linear-gradient(to right, color-mix(in srgb, var(--cmm-texture) 60%, transparent) 1px, transparent 1px),
+        linear-gradient(to bottom, color-mix(in srgb, var(--cmm-texture) 60%, transparent) 1px, transparent 1px), var(--cmm-contours), var(--cmm-atmosphere);
     background-size: var(--cmm-texture-size) var(--cmm-texture-size), var(--cmm-texture-size) var(--cmm-texture-size), 100% 100%, 100% 100%, 100% 100%;
     background-repeat: repeat, repeat, no-repeat, no-repeat, no-repeat;
 }
@@ -662,6 +624,7 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
     stroke-linecap: round;
     stroke-linejoin: round;
 }
+.cmm-organic-view .cmm-organic-node:is(:hover, :focus-within, .is-match, .is-current-match, .is-selected, .is-multiselected, .is-editing, .is-reading) .cmm-organic-hitbox { fill-opacity: 1; stroke-opacity: 1; }
 /* Card fill, stroke and radius are presentation attributes written by the renderer, so the
    on-screen map and the stylesheet-free export agree by construction. CSS only layers the
    interaction states below. */
@@ -695,7 +658,6 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 }
 
 @media (max-width: 900px) {
-    .cmm-composer-sketch-tools { left: 10px; right: 10px; transform: none; max-width: calc(100% - 20px); flex-wrap: wrap; }
     .cmm-composer-toolbar .cmm-composer-document-name { max-width: 24%; }
 }
 
@@ -780,9 +742,6 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 
 /* Panels sit above the surface as opaque sheets, one hairline on the edge facing the map.
    Backdrop blur was only ever meaningful over a photograph. */
-.cmm-composer.is-sketch .cmm-composer-stage > svg { user-select: none; -webkit-user-select: none; }
-.cmm-composer.is-sketch .cmm-organic-node.is-selected .cmm-sketch-outline,
-.cmm-composer.is-sketch .cmm-organic-node.is-selected .cmm-sketch-underline { stroke: var(--interactive-accent); }
 /* Fill and radius are renderer attributes; a card carries no elevation of its own. */
 .cmm-composer[data-cmm-appearance] .cmm-composer-divider {
     border: 0;
@@ -987,33 +946,34 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 .cmm-composer .cmm-composer-inbox-search { height: 32px; margin-bottom: 12px; padding: 6px 10px; background: var(--cmm-paper); border-radius: var(--cmm-radius-s); }
 .cmm-composer[data-cmm-appearance] .cmm-composer-unsorted-node { padding: 8px; margin-top: 8px; border: 1px solid var(--cmm-rule); border-radius: var(--cmm-radius-m); background: var(--cmm-paper-raised); user-select: none; }
 .cmm-composer .cmm-composer-idea-title { width: 100%; text-align: left; line-height: 1.5; color: var(--cmm-ink); }
-.cmm-composer[data-cmm-appearance] .cmm-composer-body { margin: 0; padding: 22px 24px; width: 400px; min-width: 280px; max-width: min(440px, 55%); gap: 16px; border: 0; border-left: 1px solid var(--cmm-rule); border-radius: 0; box-shadow: none; background: var(--cmm-paper-raised); }
+.cmm-composer[data-cmm-appearance] .cmm-composer-body { margin: 0; padding: 14px 24px 22px; width: 400px; min-width: 280px; max-width: min(480px, 55%); gap: 12px; border: 0; border-left: 1px solid var(--cmm-rule); border-radius: 0; box-shadow: none; background: var(--cmm-paper-raised); }
 .cmm-composer[data-cmm-appearance] .cmm-composer-body textarea { flex: 1; width: 100%; min-height: 0; resize: none; border: 0; background: transparent; padding: 8px 0; line-height: 1.85; font-family: var(--font-text, var(--font-interface)); font-size: var(--cmm-font-l); outline: none; box-shadow: none; color: var(--cmm-ink); }
 .cmm-composer[data-cmm-appearance] .cmm-composer-body textarea:focus { border: 0; box-shadow: none; outline: none; }
-.cmm-composer-breadcrumb { gap: 4px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--cmm-rule); }
-.cmm-composer-breadcrumb button:not(:last-child)::after { content: '/'; padding-left: 10px; color: var(--cmm-faint); }
-.cmm-composer-breadcrumb button:last-child { color: var(--cmm-ink); font-weight: 600; }
-.cmm-composer-inspector-actions { gap: 4px; }
-.cmm-composer[data-cmm-appearance] .cmm-composer-inspector-actions button { color: var(--cmm-muted); }
-.cmm-composer[data-cmm-appearance] .cmm-composer-inspector-actions button:hover { color: var(--cmm-ink); background: var(--cmm-accent-soft); }
+.cmm-composer-inspector-actions { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--cmm-rule); padding-bottom: 8px; }
+.cmm-composer[data-cmm-appearance] .cmm-composer-inspector-actions button { color: var(--cmm-muted); padding: 4px 8px; font-size: var(--cmm-font-s); }
+.cmm-composer[data-cmm-appearance] .cmm-composer-inspector-actions button:is(:hover, [aria-pressed=true]) { color: var(--cmm-accent); background: var(--cmm-accent-soft); }
+.cmm-composer-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-height: 32%; overflow: auto; }
+.cmm-composer[data-cmm-appearance] .cmm-composer-breadcrumb button { display: block; max-width: 100%; min-height: 26px; padding: 0; text-align: left; color: var(--cmm-muted); font-size: var(--cmm-font-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmm-composer-breadcrumb button:not(:last-child):not(:nth-last-child(2))::after { content: '/'; padding-inline: 8px 4px; color: var(--cmm-faint); }
+.cmm-composer[data-cmm-appearance] .cmm-composer-breadcrumb button:last-child { flex-basis: 100%; font-size: var(--cmm-font-xl); font-weight: 650; line-height: 1.45; font-family: var(--cmm-font-display); color: var(--cmm-ink); white-space: normal; overflow-wrap: anywhere; }
+.cmm-composer[data-cmm-appearance] .cmm-composer-breadcrumb button:hover { color: var(--cmm-accent); }
 .cmm-composer[data-cmm-appearance] .cmm-composer-divider { width: 6px; margin-right: -6px; border: 0; z-index: 3; background: transparent; }
 .cmm-composer-divider:hover { background: var(--cmm-accent-soft); }
 .cmm-composer[data-cmm-appearance] .cmm-composer-ideas-entry { left: 18px; top: 18px; z-index: 4; padding: 7px 12px; background: var(--cmm-paper-raised); border: 1px solid var(--cmm-rule); box-shadow: var(--cmm-elev-1); border-radius: var(--cmm-radius-m); }
-.cmm-canvas-dock, .cmm-canvas-zoom, .cmm-composer-sketch-tools { position: absolute; z-index: 4; bottom: 18px; display: flex; align-items: center; gap: 3px; padding: 5px; background: var(--cmm-paper-raised); border: 1px solid var(--cmm-rule); border-radius: var(--cmm-radius-l); box-shadow: var(--cmm-elev-2); }
+.cmm-canvas-dock, .cmm-canvas-zoom { position: absolute; z-index: 4; bottom: 18px; display: flex; align-items: center; gap: 3px; padding: 5px; background: var(--cmm-paper-raised); border: 1px solid var(--cmm-rule); border-radius: var(--cmm-radius-l); box-shadow: var(--cmm-elev-2); }
 .cmm-canvas-dock { left: 50%; transform: translateX(-50%); }
 .cmm-canvas-zoom { right: 18px; }
 .cmm-canvas-zoom button { min-width: 28px; }
 .cmm-canvas-zoom button[aria-label] { font-size: var(--cmm-font-xs); }
 .cmm-composer .cmm-canvas-dock button, .cmm-composer .cmm-canvas-zoom button { color: var(--cmm-ink); border: 0; border-radius: var(--cmm-radius-s); background: transparent; box-shadow: none; }
-.cmm-composer .cmm-composer-sketch-tools { top: auto; bottom: 76px; left: 50%; right: auto; transform: translateX(-50%); max-width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; }
 .cmm-composer[data-cmm-appearance] .cmm-composer-body-preview { bottom: 78px; left: 18px; width: min(260px, calc(100% - 36px)); justify-content: flex-start; padding: 10px 12px; border-radius: var(--cmm-radius-m); background: var(--cmm-paper-raised); color: var(--cmm-muted); border: 1px solid var(--cmm-rule); box-shadow: var(--cmm-elev-1); }
 .cmm-composer-empty-hint { position: absolute; z-index: 3; width: min(420px, calc(100% - 36px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; pointer-events: auto; white-space: normal; }
-.cmm-empty-eyebrow { font-size: var(--cmm-font-xs); color: var(--cmm-muted); letter-spacing: .04em; }
-.cmm-composer-empty-hint strong { font-size: var(--cmm-font-xl); font-weight: 550; color: var(--cmm-ink); line-height: 1.5; }
+.cmm-composer-stage:has(.cmm-composer-empty-hint:not([hidden])) .cmm-composer-body-preview { display: none; }
+.cmm-composer[data-cmm-appearance]:has(.cmm-composer-empty-hint:not([hidden])) .cmm-composer-toolbar .mod-cta { color: var(--cmm-accent); background: transparent; border: 1px solid var(--cmm-rule); box-shadow: none; }
 .cmm-empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .cmm-empty-actions button { border: 1px solid var(--cmm-rule); box-shadow: none; background: var(--cmm-paper-raised); color: var(--cmm-ink); padding: 8px 12px; border-radius: var(--cmm-radius-s); }
 .cmm-empty-actions .mod-cta { background: var(--cmm-action); color: var(--cmm-action-text); }
-.cmm-empty-shortcuts { font-size: var(--cmm-font-xs); color: var(--cmm-muted); }
+.cmm-empty-shortcuts { font-size: var(--cmm-font-s); color: var(--cmm-muted); }
 .cmm-composer.is-overview .cmm-composer-node-add, .cmm-composer.is-overview .cmm-writing-status { visibility: hidden; }
 .cmm-composer-context button { background: var(--cmm-paper-raised); border: 1px solid var(--cmm-rule); border-radius: var(--cmm-radius-s); }
 .cmm-organic-view[data-cmm-appearance] .cmm-writing-toolbar { padding: 8px 16px; gap: 6px; border-bottom: 1px solid var(--cmm-rule); background: var(--cmm-toolbar); }
@@ -1048,11 +1008,7 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 @container cmm-workspace (max-width: 720px) {
     .cmm-composer[data-cmm-appearance] .cmm-composer-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
     .cmm-workspace-modes { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
-    .cmm-composer[data-cmm-appearance] .cmm-composer-body { position: absolute; z-index: 6; inset: 0; width: 100% !important; min-width: 0; max-width: none; box-shadow: none; }
-    .cmm-composer-split.has-body .cmm-composer-stage { visibility: hidden; }
-    .cmm-composer-split.has-body .cmm-composer-divider { display: none; }
     .cmm-composer[data-cmm-appearance] .cmm-composer-unsorted { position: absolute; z-index: 6; top: 0; bottom: 0; left: 0; width: min(300px, calc(100% - 36px)); box-shadow: var(--cmm-elev-3); }
-    .cmm-composer-sketch-tools button { padding: 5px 7px; }
 }
 @container cmm-workspace (max-width: 440px) {
     .cmm-workspace-mark { display: none; }
@@ -1106,9 +1062,6 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 @container cmm-organic (max-width: 720px) {
     .cmm-organic-toolbar .cmm-button-label { display: none; }
     .cmm-organic-toolbar-tools { margin-left: auto; }
-    .cmm-writing-split:not(.editor-hidden) { grid-template-columns: minmax(0, 1fr); }
-    .cmm-writing-split:not(.editor-hidden) > :is(.cmm-writing-map, .cmm-writing-divider) { display: none; }
-    .cmm-organic-reader, .cmm-writing-editor { grid-column: 1; }
     .cmm-organic-toolbar .cmm-organic-status { display: none; }
 }
 
@@ -1118,3 +1071,86 @@ textarea.cmm-writing-draft-discard { width: 100%; height: 220px; }
 .cmm-readability-hint button { font-size: var(--cmm-font-s); height: 28px; }
 
 .cmm-organic-view { position: relative; }
+
+
+/* Split panes reserve their own space, including inside a narrow Obsidian leaf. */
+.cmm-writing-split:not(.editor-hidden) {
+    grid-template-columns: minmax(0, 1fr) 6px clamp(280px, calc(100% - var(--cmm-map-ratio)), 480px);
+}
+.cmm-composer-split.has-body > .cmm-composer-divider { display: block; }
+.cmm-organic-view :is(.cmm-writing-divider, .cmm-composer-divider) { touch-action: none; position: relative; }
+.cmm-organic-view :is(.cmm-writing-divider, .cmm-composer-divider)::after {
+    content: ''; position: absolute; inset: 43% 1px; border-radius: 3px; background: var(--cmm-faint);
+}
+.cmm-organic-view :is(.cmm-writing-divider, .cmm-composer-divider):is(:hover, :focus-visible, :active)::after { background: var(--cmm-accent); }
+@container cmm-workspace (max-width: 720px) {
+    .cmm-composer-split.has-body, .cmm-composer-split.has-inbox {
+        display: grid; grid-template-columns: minmax(0, 1fr); overflow-y: auto;
+        grid-template-rows: minmax(210px, var(--cmm-stacked, 45%)) 8px minmax(240px, 1fr);
+    }
+    .cmm-composer-split.has-inbox { grid-template-rows: minmax(210px, 50%) minmax(220px, 1fr); }
+    .cmm-composer-split .cmm-composer-stage { grid-row: 1; }
+    .cmm-composer[data-cmm-appearance] .cmm-composer-split :is(.cmm-composer-body, .cmm-composer-unsorted) {
+        position: static; width: 100% !important; min-width: 0; max-width: none; min-height: 0; padding: 10px 16px;
+        border: 0; border-top: 1px solid var(--cmm-rule); box-shadow: none; gap: 6px; overflow: auto;
+    }
+    .cmm-composer[data-cmm-appearance] .cmm-composer-divider { width: 100%; height: 8px; margin: 0; cursor: row-resize; }
+    .cmm-composer .cmm-composer-divider::after { inset: 2px 42%; }
+    .cmm-composer-split:is(.has-inbox, .has-body) .cmm-composer-body-preview { display: none; }
+    .cmm-canvas-dock { left: 8px; bottom: 8px; transform: none; }
+    .cmm-canvas-zoom { right: 8px; bottom: 8px; }
+}
+@container cmm-organic (max-width: 720px) {
+    .cmm-writing-split:not(.editor-hidden) {
+        grid-template-columns: minmax(0, 1fr); overflow-y: auto;
+        grid-template-rows: minmax(180px, var(--cmm-stacked, 45%)) 8px minmax(220px, 1fr);
+    }
+    .cmm-writing-split .cmm-writing-divider { cursor: row-resize; }
+    .cmm-writing-split .cmm-writing-divider::after { inset: 2px 42%; }
+    .cmm-organic-view :is(.cmm-organic-reader, .cmm-writing-editor) { padding: 12px 16px; border-left: 0; }
+}
+.cmm-organic-view .cmm-organic-node [role=link] { cursor: pointer; }
+.cmm-organic-view.is-writing .cmm-organic-node [role=link], .cmm-composer .cmm-organic-node [role=link] { cursor: grab; }
+.cmm-organic-view .cmm-organic-node [role=link]:active { cursor: grabbing; }
+.cmm-organic-view[data-cmm-appearance] .cmm-organic-node:not(.is-match):not(.is-selected):hover .cmm-organic-hitbox { fill: var(--cmm-paper-raised); }
+.cmm-organic-view[data-cmm-appearance] .cmm-organic-node.is-selected:not(.is-match) .cmm-organic-hitbox {
+    fill: color-mix(in srgb, var(--cmm-accent) 13%, var(--cmm-paper-raised)); stroke-width: 2px;
+}
+.cmm-organic-view .cmm-organic-node [role=link]:focus-visible .cmm-organic-hitbox { stroke-dasharray: 5 2; stroke-width: 2px; }
+.cmm-organic-view .cmm-organic-node [role=link]:active .cmm-organic-hitbox { opacity: .85; }
+.cmm-organic-view button:focus-visible { outline: 2px solid var(--cmm-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+    .cmm-organic-view .cmm-organic-hitbox { transition: fill 120ms, stroke 120ms, fill-opacity 120ms; }
+    .cmm-organic-node:hover .cmm-composer-node-add { transition-delay: 180ms; }
+}
+
+.cmm-organic-view .cmm-organic-node.is-drag-source { opacity: .45; stroke-dasharray: 3 2; }
+.cmm-organic-view .cmm-organic-node.is-drag-source text { stroke-dasharray: none; }
+.cmm-composer .cmm-composer-toolbar button:not(.mod-cta):hover { background: var(--cmm-accent-soft); }
+.cmm-composer .cmm-composer-ideas-entry { font-size: var(--cmm-font-s); }
+
+.cmm-organic-view .cmm-organic-reader button {
+    background: transparent; border: 0; color: var(--cmm-accent); border-radius: var(--cmm-radius-s);
+    box-shadow: none; min-height: 28px; padding: 4px 6px; font-size: var(--cmm-font-s);
+}
+.cmm-organic-view .cmm-organic-reader button:hover { background: var(--cmm-accent-soft); }
+.cmm-organic-view .cmm-organic-reader button:disabled { color: var(--cmm-faint); }
+.cmm-organic-view .cmm-reader-controls { gap: 2px; }
+.cmm-organic-view .cmm-reader-controls button:nth-child(3) { margin-right: auto; }
+.cmm-organic-view .cmm-reader-path { font-size: var(--cmm-font-s); overflow-wrap: anywhere; }
+.cmm-organic-view .cmm-organic-toolbar button { min-height: 32px; border-radius: var(--cmm-radius-s); }
+.cmm-organic-view .cmm-organic-toolbar button[hidden] { display: none; }
+.cmm-organic-view .cmm-writing-divider { background: var(--cmm-rule); }
+.cmm-composer[data-cmm-appearance] .cmm-composer-status.is-save-error { color: var(--text-error); font-weight: 600; }
+
+.cmm-organic-view.cmm-source-missing > :not(.cmm-source-recovery) { display: none !important; }
+.cmm-source-recovery { display: grid; gap: 16px; margin: auto; padding: 24px; max-width: 100%; overflow: auto; overflow-wrap: anywhere; }
+.cmm-source-recovery strong, .cmm-writing-editor-status[role="alert"] { color: var(--text-error); font-weight: 600; }
+.cmm-source-recovery textarea { min-height: 120px; width: 100%; }
+.cmm-organic-view .cmm-writing-editor-status { font-size: var(--font-ui-small); line-height: 1.5; padding-block: 4px; }
+.cmm-organic-view .cmm-organic-toggle:is(:hover, :focus-visible, [aria-expanded="false"]) circle { stroke-width: 2; stroke: var(--cmm-accent); fill: var(--cmm-accent-soft); }
+.cmm-organic-view .cmm-organic-node.is-selected .cmm-organic-hitbox { vector-effect: non-scaling-stroke; stroke-width: 2px; }
+.cmm-writing-map > .cmm-ordered-outline { width: 100%; height: 100%; }
+.cmm-writing-map input.cmm-writing-inline { width: min(300px, calc(100% - 16px)); }
+/* Obsidian tooltip handling calls HTMLElement.isShown on labelled SVG elements. Keep their accessible names. */
+.cmm-organic-surface, .cmm-organic-surface [aria-label] { --no-tooltip: true; }

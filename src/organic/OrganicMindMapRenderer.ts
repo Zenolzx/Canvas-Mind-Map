@@ -58,6 +58,7 @@ export class OrganicMindMapRenderer {
         matches?: ReadonlySet<string>; currentMatch?: string; selected?: string | null;
         reading?: string | null; emphasized?: ReadonlySet<string>;
         duration?: number;
+        showFoldMarkers?: boolean;
         previousTranslation?: { x: number; y: number };
         writingCounts?: ReadonlyMap<string, number>;
         /** Small-caps label above the root title, e.g. the source file name. */
@@ -136,6 +137,7 @@ export class OrganicMindMapRenderer {
             heading.append(svgElement(document, 'rect', { width: node.width, height: node.height,
                 rx: Math.min(surface.radius, node.height / 2), class: 'cmm-organic-hitbox',
                 fill: root ? surface.rootFill : surface.cardFill,
+                ...(node.depth >= 2 ? { 'fill-opacity': .36, 'stroke-opacity': .24 } : {}),
                 stroke: root ? surface.rootStroke : surface.cardStroke,
                 'stroke-width': root ? surface.rootStrokeWidth : surface.cardStrokeWidth }));
             if ((root || node.depth === 1) && surface.cardStrokeWidth > 0) {
@@ -175,7 +177,7 @@ export class OrganicMindMapRenderer {
                 group.append(svgElement(document, 'circle', { cx: 9, cy: 9, r: 2.5,
                     fill: count ? surface.branch : 'none', stroke: surface.branch, 'stroke-width': 1, class: 'cmm-writing-status' }));
             }
-            if (node.children) toggleBadge(document, group, surface, node, actions.toggleLabel);
+            if (node.children && actions.showFoldMarkers !== false) toggleBadge(document, group, surface, node, actions.toggleLabel);
         }
     }
 }
@@ -191,6 +193,7 @@ function toggleBadge(document: Document, group: SVGGElement, surface: OrganicSur
         'aria-label': `${toggleLabel(node.collapsed)}: ${node.title}`,
         'aria-expanded': String(!node.collapsed), class: 'cmm-organic-toggle',
         transform: `translate(${node.width / 2} ${node.height + 11})` });
+    badge.append(svgElement(document, 'rect', { x: -15, y: -11, width: 30, height: 26, fill: 'transparent' }));
     badge.append(svgElement(document, 'circle', { r: 9, fill: surface.paperFill, stroke: accent, 'stroke-width': 1 }));
     badge.append(svgElement(document, 'path', {
         d: node.collapsed ? 'M -3.5 -1.5 L 0 2 L 3.5 -1.5' : 'M -3.5 1.5 L 0 -2 L 3.5 1.5',

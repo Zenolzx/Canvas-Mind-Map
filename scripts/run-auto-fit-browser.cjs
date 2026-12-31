@@ -9,7 +9,7 @@ const {launchOptions}=require('./lib/browser.cjs');
   await page.waitForFunction(kind=>kind==='composer'?window.ready:window.testDone||window.testError,kind);
   await page.evaluate(async kind=>{
    const v=kind==='composer'?window.composerTest.view:window.writingTest.view;window.autoFitView=v;
-   if(kind==='writing'&&v.isWriting)await v.toggleWriting();
+   if(kind==='writing'){if(v.isWriting)await v.toggleWriting();v.readerVisible=false;v.applySplit();}
    v.outlineVisible=false;kind==='composer'?v.render():v.draw();
    kind==='composer'?v.fit():v.resumeAutoFit();
   },kind);

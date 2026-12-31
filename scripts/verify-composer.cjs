@@ -4,6 +4,20 @@ const bundle = esbuild.buildSync({ stdin: { contents: `export * from './src/comp
 const output = {exports:{}}; new Function('module','exports','require',bundle.outputFiles[0].text)(output,output.exports,require);
 const {newDraft,newNode,entries,ComposerHistory,exportMarkdown,moveNode,notePath,ComposerStore,DocumentStructureParser,OrganicViewState,restoreWritingView,sourceFingerprint} = output.exports;
 (async () => {
+ { const {normalizeDraft,extractLegacyNotes}=output.exports;
+ const archive={positions:{lost:{x:0,y:1}},notes:[{id:'n',title:'Original',body:'Body'}],annotations:[{anchorId:'lost'}],links:[{from:'lost',to:'n'}]};
+ const old=normalizeDraft({...newDraft(),mode:'sketch',sketch:archive,viewport:{zoom:3,center:{x:4,y:5}}});
+ assert.equal(old.mode,'structured');assert.equal(old.viewport,undefined);
+ const migration=new ComposerHistory(old);migration.change(extractLegacyNotes);
+ const recovered=normalizeDraft(JSON.parse(JSON.stringify(migration.draft)));
+ extractLegacyNotes(recovered);
+ assert.deepEqual(recovered.unsorted.map(n=>[n.title,n.body,n.type]),[['Original','Body','idea']]);
+ assert.deepEqual(recovered.sketch,archive);
+ const restored=new ComposerStore(undefined,async()=>{});
+ restored.put(recovered);await restored.flush();
+ const imported=new ComposerStore(undefined,async()=>{});await imported.importBackup(restored.exportBackup());
+ const copy=Object.values(imported.data)[0];extractLegacyNotes(copy);
+ assert.equal(copy.unsorted.length,1);assert.deepEqual(copy.sketch,archive); }
  const draft = newDraft('Projects'); draft.root.title = 'Operating Systems'; draft.root.body = 'Introduction.';
  const a = newNode('Process'), b = newNode('Memory'), child = newNode('Paging'); child.body = 'Pages.\n\n- Frame\n- Table'; b.children.push(child); draft.root.children.push(a,b);
  const original = exportMarkdown(draft);

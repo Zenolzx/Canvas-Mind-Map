@@ -4,8 +4,8 @@ This is the current design specification. It replaces the former flat editorial-
 
 ## Product direction
 
-A visual thinking workspace with three continuous activities: structure thoughts, write their
-direct bodies, and explore on a free canvas. The content is the visual centre. Material,
+A workspace for three activities: reading an existing document, organizing ideas and writing
+section bodies. The content is the visual centre. Material,
 hierarchy and predictable controls give the workspace its identity.
 
 Primary references: [Heptabase's workspace structure](https://wiki.heptabase.com/user-interface-logic),
@@ -22,8 +22,7 @@ horizontal maps grow to the right; two-sided maps allocate contiguous source ran
 the right and left, with both sides reading top to bottom. Native dual-axis layouts use
 the same contiguous allocation; radial sectors follow source order clockwise from the top.
 Subtree size must never reorder headings or select their side. Saved branch colours remain
-stable, while legacy side assignments no longer override source order. Manual free-canvas
-positions remain user-owned.
+stable, while legacy side assignments no longer override source order.
 
 Organic's View menu contains layout, map/outline, auto-fit status and manual refresh. Reading
 is a body-panel activity with breadcrumbs, source-order previous/next and a scoped reading
@@ -32,7 +31,7 @@ default to a single-sided layout. Fit contains the entire visible map in the act
 including beside a reader. Auto-fit follows pane and folded-structure changes. Manual pan,
 zoom, explicit navigation and editing pause it until the user chooses Fit or enables it in
 View. No timeout silently resumes the camera. Saved workspace viewports preserve their mode;
-legacy restored viewports default to manual. Free canvas retains user placement and camera.
+legacy restored viewports default to manual.
 
 Organic and Composer share an ordered outline using the same selection and folding state.
 Wide flat outlines use temporary groups of twelve, without modifying source headings.
@@ -40,22 +39,29 @@ Export is one preview dialog with independent scope, format and themed-paper cho
 Full exports ignore temporary folding and focus; branch exports include the full selected
 subtree; visible exports include the current displayed structure.
 
-- Header: document name and save status at left, three explicit mode tabs in the centre,
+- Header: document name and save status at left, map and writing tabs in the centre,
   search/view/appearance/document actions at right. Save feedback is a live status region.
 - Left: 260px ideas inbox, with a dedicated capture field, search and draggable idea cards.
 - Centre: flexible map occupying all remaining pane height. Creation dock at bottom centre,
   scale/reset/fit controls at bottom right. The inbox entry remains at top left.
-- Right: direct section body, limited to 440px and 55% of the pane, with a minimum of 280px.
-  Breadcrumbs and pin/close actions precede the editor. The existing resize handle remains.
-- Empty state: one root, a concise introduction, create-section/template actions and shortcut hints.
+- Right: direct section body, limited to 480px and 55% of the pane, with a minimum of 280px.
+  Return and pin actions sit above the ancestor path and a distinct current section title. The existing resize handle remains.
+- Empty state: one root, a primary first-section action, template and rename guidance.
+  A root with body text already contains work and keeps its body preview.
 - Organic document views share the same theme, node renderer, reading/editor materials and appearance picker.
 - Native Canvas retains its own interaction model and manually chosen node/edge colours.
 
 The composer responds to **its own pane width**, using container queries rather than the app
-window width. Opening the inbox or body closes the other at every width. At 720px and below,
-writing uses the full pane below the header; the map is hidden and inert until Back to map (or
-Escape from the editor). The mode tabs remain accessible. Resizing a pane preserves the selected
-node's screen position, with only the minimum necessary visibility adjustment.
+window width. Opening the inbox or body closes the other. At 720px and below, the map
+stays above the body. The divider adjusts height and remembers its own ratio, defaulting
+to 45% for the map. Horizontal splits reserve 280–480px for the body.
+
+A panel resize is independent of continuous auto-fit. Show the full structure when labels
+remain at least 12px. Otherwise frame the selection and nearby branches. Manual navigation
+cancels the saved pre-panel camera. Explicit Fit may go below the readability minimum.
+Select with one click and open the reader with two. Double-click editable headings to rename.
+Opening source requires a separate action. Preserve draft schema 1 legacy drawing data as
+an archive. Copy old notes to the inbox only on request and persist the extraction marker.
 
 Explicit branch focus may keep the smallest visible heading at least 12px on screen.
 Explicit Fit always shows the entire visible structure, including beside the body. Closing
@@ -91,7 +97,7 @@ the other panes. Failed saves keep the chooser open and display a recoverable er
 
 Root, first-level topic and deeper topic are distinct. The root has a stronger theme-accent border,
 large title and soft tint; first-level topics have a branch-coloured mark and subtle wash; deeper
-topics use a raised-paper fill and a fine boundary. Text always uses the theme's foreground ink.
+topics use a translucent fill and faint boundary that strengthen on interaction. Text always uses the theme's foreground ink.
 Branch colours are stable across edits, with one tapered curve per connection.
 
 The shared type ladder is `[30, 21, 17, 15, 14, 13, 12]`, with the normal composer using 1x metrics
@@ -124,7 +130,7 @@ raster wallpaper payload or full-pane blur is required for the default design.
 `npm run build`, `npm run test:unit`, `npm run test:composer-browser`, and
 `npm run test:writing-browser` cover source correctness and existing workflows.
 `node scripts/run-workspace-design-browser.cjs` checks the theme chooser, Chinese content,
-1440/1024/720/480px panes, narrow panes inside wide windows and mutual drawer exclusion.
+1440/1200/1024/900/720/480/360px panes, narrow panes inside wide windows and mutual drawer exclusion.
 
 Review the generated screenshots at normal size, including empty, populated, writing, light,
 dark and narrow states. Record deliberate baseline changes only after reviewing them. A real

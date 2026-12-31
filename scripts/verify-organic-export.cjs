@@ -72,6 +72,7 @@ const makeDocument = () => {
     // Supports the descendant combinator (`a b`) as well as a simple selector, so the
     // tests can query the same way the production code does.
     const matches = (el, selector) => {
+        if (selector.includes(',')) return selector.split(',').some(part => matches(el, part));
         const parts = selector.trim().split(/\s+/);
         if (!matchesCompound(el, parts[parts.length - 1])) return false;
         let chain = ancestors(el);
@@ -126,6 +127,10 @@ const presentation = {
     },
 };
 const svg = new OrganicExportService().svg(document, result, presentation);
+assert.doesNotMatch(svg, /cmm-organic-toggle|aria-expanded=/);
+const annotated = new OrganicExportService().svg(document, result, { ...presentation, showFoldMarkers: true });
+assert.match(annotated, /cmm-organic-toggle/);
+assert.doesNotMatch(annotated, /role="button"|tabindex=/);
 
 assert.ok(!/<style/.test(svg), 'export must not depend on a stylesheet');
 

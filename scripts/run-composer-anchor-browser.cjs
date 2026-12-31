@@ -140,29 +140,8 @@ const { chromium } = requireTooling('Composer anchor browser');
         assert.ok(newest.some(box => inside(box, returned.pane)),
             'clause (c): the new card did not end up inside the visible area');
 
-        // --- sketch mode: pinned notes must not be dragged around ----------------------------
-        const noteFreeze = await page.evaluate(() => {
-            const view = window.composerTest.view;
-            view.draft.mode = 'sketch';
-            view.render(); view.fit();
-            const note = { id: 'note-anchor', title: 'Note', body: '', position: { x: 60, y: 60 } };
-            view.draft.sketch ??= { positions: {}, notes: [], links: [], annotations: [] };
-            view.draft.sketch.notes.push(note);
-            view.render();
-            const start = { ...view.viewport.offset };
-            const last = view.draft.root.children.at(-1);
-            view.select(last.id);
-            view.add(false);
-            const delta = { x: view.viewport.offset.x - start.x, y: view.viewport.offset.y - start.y };
-            const painted = view.scene.querySelector('[data-note-id="note-anchor"]')?.getAttribute('transform') ?? null;
-            view.draft.mode = 'structured'; view.render();
-            return { delta, painted };
-        });
-        assert.ok(Math.hypot(noteFreeze.delta.x, noteFreeze.delta.y) <= TOLERANCE * 4,
-            `sketch mode translated the scene by ${Math.hypot(noteFreeze.delta.x, noteFreeze.delta.y).toFixed(1)}px`);
-
         assert.deepEqual(errors, []);
-        console.log(`PASS Composer anchor: scene moved (${(to.x - from.x).toFixed(1)},${(to.y - from.y).toFixed(1)})px through Enter plus the title commit, worst card reflow ${worstCard.toFixed(1)}px, unmeasured panes inert, off-screen nodes still scroll into view, sketch notes stay pinned`);
+        console.log(`PASS Composer anchor: scene moved (${(to.x - from.x).toFixed(1)},${(to.y - from.y).toFixed(1)})px through Enter plus the title commit, worst card reflow ${worstCard.toFixed(1)}px, unmeasured panes inert, off-screen nodes still scroll into view`);
     } finally {
         await browser.close();
     }

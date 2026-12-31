@@ -69,17 +69,15 @@ export default class CanvasMindMapPlugin extends Plugin {
             this.organicStates.rename(oldPath, file.path);
             this.composerDrafts.renameCreatedPath(oldPath, file.path);
             for (const leaf of this.app.workspace.getLeavesOfType(COMPOSER_VIEW))
-                (leaf.view as ComposerView).sourceRenamed(oldPath, file.path);
+                if (leaf.view instanceof ComposerView) leaf.view.sourceRenamed(oldPath, file.path);
             for (const leaf of this.app.workspace.getLeavesOfType(ORGANIC_VIEW))
-                (leaf.view as OrganicMindMapView).sourceRenamed(oldPath, file.path);
+                if (leaf.view instanceof OrganicMindMapView) leaf.view.sourceRenamed(oldPath, file.path);
         }));
         this.registerEvent(this.app.vault.on('delete', file => {
             this.organicStates.remove(file.path);
             this.composerDrafts.detachCreatedPath(file.path);
             for (const leaf of this.app.workspace.getLeavesOfType(COMPOSER_VIEW))
-                (leaf.view as ComposerView).sourceDeleted(file.path);
-            for (const leaf of this.app.workspace.getLeavesOfType(ORGANIC_VIEW))
-                (leaf.view as OrganicMindMapView).sourceDeleted(file.path);
+                if (leaf.view instanceof ComposerView) leaf.view.sourceDeleted(file.path);
         }));
         this.register(() => { void this.organicStates.flush().catch(console.error); });
         setLanguage(this.settings.language, moment.locale());

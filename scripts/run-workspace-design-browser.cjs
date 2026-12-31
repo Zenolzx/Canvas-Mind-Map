@@ -14,6 +14,23 @@ const { chromium } = requireTooling('Workspace design');
   await page.waitForFunction(() => window.ready);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.screenshot({ path: `${dir}/empty.png` });
+  const hint = page.locator('.cmm-composer-empty-hint');
+  const preview = page.locator('.cmm-composer-body-preview');
+  assert.ok(await hint.isVisible() && await preview.isHidden());
+  await page.locator('.cmm-workspace-modes button').nth(1).click();
+  assert.ok(await hint.isHidden());
+  await page.locator('.cmm-composer-body textarea').fill('只有引言的草稿');
+  await page.getByRole('button', { name: '返回脑图', exact: true }).click();
+  assert.ok(await hint.isHidden() && await preview.isVisible());
+  assert.match(await preview.textContent(), /只有引言/);
+  await preview.click();
+  await page.locator('.cmm-composer-body textarea').fill('');
+  await page.getByRole('button', { name: '返回脑图', exact: true }).click();
+  await page.getByRole('button', { name: '添加第一个章节', exact: true }).click();
+  await page.locator('.cmm-composer-title-input').fill('第一章');
+  await page.locator('.cmm-composer-title-input').press('Enter');
+  assert.ok(await hint.isHidden());
+  assert.equal(await page.evaluate(() => window.composerTest.view.draft.root.children[0].title), '第一章');
   await page.getByRole('button', { name: '工作区外观', exact: true }).click();
   await page.getByRole('button', { name: '深夜石墨', exact: true }).click();
   assert.equal(await page.locator('.cmm-composer').getAttribute('data-cmm-appearance'), 'slate');
@@ -40,11 +57,11 @@ const { chromium } = requireTooling('Workspace design');
    await page.waitForTimeout(200);
    await page.screenshot({ path: `${dir}/${theme}.png` });
   }
-  await page.evaluate(() => { const v = window.composerTest.view; window.composerTest.applyPreset('ink','paper'); v.drawerOpen = true; v.renderDrawer(); v.openBody(); v.fit(); });
+  await page.evaluate(() => { const v = window.composerTest.view; window.composerTest.applyPreset('ink','paper'); v.drawerOpen = true; v.renderDrawer(); v.openBody(); });
   await page.screenshot({ path: `${dir}/writing.png` });
-  for (const width of [1440, 1024, 720, 480]) {
+  for (const width of [1440, 1200, 1024, 900, 720, 480, 360]) {
    await page.setViewportSize({ width, height: 900 });
-   await page.evaluate(() => { const v = window.composerTest.view; v.drawerOpen = true; v.renderDrawer(); v.openBody(); v.fit(); });
+   await page.evaluate(() => { const v = window.composerTest.view; v.drawerOpen = true; v.renderDrawer(); v.openBody(); });
    await page.waitForTimeout(80);
    const geometry = await page.evaluate(() => {
     const root = document.querySelector('.cmm-composer'), stage = document.querySelector('.cmm-composer-stage');
@@ -65,7 +82,8 @@ const { chromium } = requireTooling('Workspace design');
     assert.ok(smallest >= 12 - .01, `${width}: writing map text is unreadable (${smallest}px)`);
    } else {
     assert.ok(Math.abs(geometry.body.width-width)<=1,'narrow writing uses the full pane');
-    assert.equal(await page.locator('.cmm-composer-stage').isVisible(),false,'covered map is hidden');
+    assert.ok(geometry.stage.bottom <= geometry.body.y, 'stacked body cannot overlap the map');
+    assert.ok(await page.locator('.cmm-composer-stage').isVisible());
    }
    await page.screenshot({ path: `${dir}/width-${width}.png` });
   }
@@ -75,6 +93,6 @@ const { chromium } = requireTooling('Workspace design');
   assert.ok(await page.locator('.cmm-composer-body').evaluate(el => el.getBoundingClientRect().right <= 481));
   await page.screenshot({ path: `${dir}/narrow-pane.png` });
   assert.deepEqual(errors, []);
-  console.log('PASS workspace design: theme preview/cancel, 3 themes, Chinese content, 4 widths, narrow host split, panel exclusivity, no runtime errors');
+  console.log('PASS workspace design: theme preview/cancel, 3 themes, Chinese content, 7 widths, narrow host split, panel exclusivity, no runtime errors');
  } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

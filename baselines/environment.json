@@ -2,8 +2,6 @@
   "composer-base": "win32",
   "composer-inbox-en": "win32",
   "composer-inbox-zh": "win32",
-  "composer-sketch": "win32",
-  "composer-sketch-annotations": "win32",
   "composer-surface-breeze-dots": "win32",
   "composer-surface-cinnabar-dots": "win32",
   "composer-surface-cinnabar-grid": "win32",
